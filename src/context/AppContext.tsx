@@ -23,11 +23,10 @@ import { computeExpiryAlerts, generateId, getDaysInMonth, getMonthKey, getTodayI
 import {
   getFirebaseAuth,
   getGoogleProvider,
-  initFirebaseClient,
   isFirebaseReady,
   testConnection,
 } from '../utils/firebase';
-import { useAdminAuth } from './AdminAuthContext';
+import { formatErrorMessage } from '../utils/errors';
 import {
   deleteEntityDoc,
   fetchSchoolWorkspace,
@@ -171,7 +170,6 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const { authFetch } = useAdminAuth();
   const initialLocal = useMemo(() => loadLocalSnapshot(), []);
 
   const [activePage, setActivePage] = useState<AppPage>('dashboard');
@@ -202,9 +200,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  const showToast = useCallback((text: string, tone: 'success' | 'error' | 'info' = 'success') => {
+  const showToast = useCallback((text: unknown, tone: 'success' | 'error' | 'info' = 'success') => {
     const id = Date.now();
-    setToast({ id, text, tone });
+    const safeText = formatErrorMessage(text, 'Action completed.');
+    setToast({ id, text: safeText, tone });
     window.setTimeout(() => {
       setToast((curr) => (curr?.id === id ? null : curr));
     }, 3600);
@@ -233,23 +232,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, [storageMode, school, vehicles, routes, students, staff, teacherRoutines, expenses, attendance, advances]);
 
-  // Lazily load Firebase Web config from the authenticated backend endpoint, then listen to Auth state
+  // Listen directly to Firebase Auth state and load workspace for the signed-in user
   useEffect(() => {
-    let cancelled = false;
-    let unsub: (() => void) | undefined;
+    if (!isFirebaseReady()) {
+      setAuthReady(true);
+      setStorageMode('local');
+      return;
+    }
 
-    (async () => {
-      const ready = await initFirebaseClient(authFetch);
-      if (cancelled) return;
-      if (!ready || !isFirebaseReady()) {
-        setAuthReady(true);
-        setStorageMode('local');
-        return;
-      }
-
-      testConnection().catch(() => {});
-      const firebaseAuth = getFirebaseAuth();
-      unsub = onAuthStateChanged(firebaseAuth, async (nextUser) => {
+    testConnection().catch(() => {});
+    const firebaseAuth = getFirebaseAuth();
+    const unsub = onAuthStateChanged(
+      firebaseAuth,
+      async (nextUser) => {
         setUser(nextUser);
         setAuthReady(true);
         if (!nextUser) {
@@ -277,36 +272,38 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             setStorageMode('local');
           }
         } catch (err) {
-          showToast('Could not load cloud workspace; staying in local mode.', 'error');
+          showToast(
+            formatErrorMessage(err, 'Could not load cloud workspace; staying in local mode.'),
+            'error',
+          );
           console.error(err);
         } finally {
           setCloudLoading(false);
         }
-      });
-    })();
+      },
+      (err) => {
+        setAuthReady(true);
+        showToast(formatErrorMessage(err, 'Authentication state error.'), 'error');
+      },
+    );
 
-    return () => {
-      cancelled = true;
-      if (unsub) unsub();
-    };
-  }, [authFetch, showToast]);
+    return unsub;
+  }, [showToast]);
 
   const ownerId = storageMode === 'firebase' && user ? user.uid : 'local_demo';
 
   const signInWithGoogle = useCallback(async () => {
     try {
-      const ready = await initFirebaseClient(authFetch);
-      if (!ready || !isFirebaseReady()) {
-        showToast('Firebase is not configured on the server yet.', 'error');
+      if (!isFirebaseReady()) {
+        showToast('Firebase is not configured yet. Add VITE_FIREBASE_* environment variables.', 'error');
         return;
       }
       await signInWithPopup(getFirebaseAuth(), getGoogleProvider());
       showToast('Signed in with Google successfully.');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Sign-in cancelled or failed.';
-      showToast(msg, 'error');
+      showToast(formatErrorMessage(err, 'Sign-in cancelled or failed.'), 'error');
     }
-  }, [authFetch, showToast]);
+  }, [showToast]);
 
   const signOutUser = useCallback(async () => {
     try {
@@ -325,10 +322,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAdvances(local.advances);
       setStorageMode('local');
       setCloudHasData(false);
-      showToast('Signed out. Switched back to Local Mode.', 'info');
+      showToast('Signed out successfully.', 'info');
     } catch (err) {
       console.error(err);
-      showToast('Could not sign out.', 'error');
+      showToast(formatErrorMessage(err, 'Could not sign out.'), 'error');
     }
   }, [showToast]);
 
@@ -366,7 +363,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       showToast('School records synced to Firebase Firestore.');
     } catch (err) {
       console.error(err);
-      showToast('Failed to sync records to Firestore.', 'error');
+      showToast(formatErrorMessage(err, 'Failed to sync records to Firestore.'), 'error');
     } finally {
       setCloudLoading(false);
     }
@@ -391,11 +388,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // --- Mutations ---
   const formatMutationError = useCallback((fallback: string, err: unknown) => {
     console.error(fallback, err);
-    const msg = err instanceof Error ? err.message : '';
-    if (msg.includes('permission-denied') || msg.includes('PERMISSION_DENIED')) {
+    const detail = formatErrorMessage(err, '');
+    if (detail && detail.toLowerCase().includes('permission denied')) {
       return `${fallback} (Permission denied — check school sign-in / rules.)`;
     }
-    return fallback;
+    return detail ? `${fallback} ${detail}` : fallback;
   }, []);
 
   const updateSchoolProfile = useCallback(

@@ -46,7 +46,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
     toast,
     dismissToast,
   } = useApp();
-  const { username: adminUsername, logout } = useAdminAuth();
+  const { email: adminEmail, logout } = useAdminAuth();
 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -308,7 +308,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 )}
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-white truncate">
-                    {adminUsername || user?.displayName || 'NEPS Admin'}
+                    {adminEmail || user?.displayName || 'NEPS Admin'}
                   </div>
                   <div className="text-[11px] text-zinc-400 truncate">
                     {storageMode === 'firebase' ? 'Firestore Sync' : 'Local Demo Mode'}
@@ -464,7 +464,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
           ) : (
             <CheckCircle2 className="w-4 h-4 text-[#16A34A] shrink-0" />
           )}
-          <span className="flex-1 leading-snug">{toast.text}</span>
+          <span className="flex-1 leading-snug">{typeof toast.text === 'string' ? toast.text : String(toast.text ?? '')}</span>
           <button
             type="button"
             onClick={dismissToast}

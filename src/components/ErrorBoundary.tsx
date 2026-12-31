@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle, RotateCcw } from 'lucide-react';
+import { formatErrorMessage } from '../utils/errors';
 
 interface State {
   hasError: boolean;
@@ -9,8 +10,8 @@ interface State {
 export class ErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   state: State = { hasError: false, message: '' };
 
-  static getDerivedStateFromError(error: Error): State {
-    return { hasError: true, message: error?.message || 'Unexpected rendering error.' };
+  static getDerivedStateFromError(error: unknown): State {
+    return { hasError: true, message: formatErrorMessage(error, 'Unexpected rendering error.') };
   }
 
   componentDidCatch(error: Error) {

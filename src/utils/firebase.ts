@@ -1,25 +1,56 @@
-import { FirebaseApp, initializeApp } from 'firebase/app';
+import { FirebaseApp, getApps, initializeApp } from 'firebase/app';
 import { Auth, getAuth, GoogleAuthProvider } from 'firebase/auth';
 import { doc, Firestore, getDocFromServer, getFirestore } from 'firebase/firestore';
 
-export interface ClientFirebaseConfig {
-  apiKey: string;
-  authDomain: string;
-  projectId: string;
-  storageBucket: string;
-  messagingSenderId: string;
-  appId: string;
-  firestoreDatabaseId?: string;
-}
+const apiKey = (import.meta.env.VITE_FIREBASE_API_KEY ?? '').trim();
+const authDomain = (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN ?? '').trim();
+const projectId = (import.meta.env.VITE_FIREBASE_PROJECT_ID ?? '').trim();
+const storageBucket = (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ?? '').trim();
+const messagingSenderId = (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '').trim();
+const appId = (import.meta.env.VITE_FIREBASE_APP_ID ?? '').trim();
+const rawDatabaseId = (import.meta.env.VITE_FIREBASE_DATABASE_ID ?? '').trim();
+
+const requiredEnvEntries: Array<[string, string]> = [
+  ['VITE_FIREBASE_API_KEY', apiKey],
+  ['VITE_FIREBASE_AUTH_DOMAIN', authDomain],
+  ['VITE_FIREBASE_PROJECT_ID', projectId],
+  ['VITE_FIREBASE_STORAGE_BUCKET', storageBucket],
+  ['VITE_FIREBASE_MESSAGING_SENDER_ID', messagingSenderId],
+  ['VITE_FIREBASE_APP_ID', appId],
+];
+
+export const missingFirebaseEnvVars: string[] = requiredEnvEntries
+  .filter(([, value]) => !value)
+  .map(([name]) => name);
+
+export const isFirebaseConfigured = Boolean(apiKey && projectId && appId);
+
+export const firebaseProjectId = projectId;
+export const firebaseDatabaseId = rawDatabaseId || '(default)';
 
 let firebaseApp: FirebaseApp | null = null;
 let firebaseDb: Firestore | null = null;
 let firebaseAuth: Auth | null = null;
 let firebaseGoogleProvider: GoogleAuthProvider | null = null;
-let initPromise: Promise<boolean> | null = null;
 
-export let firebaseProjectId = '';
-export let firebaseDatabaseId = '(default)';
+if (isFirebaseConfigured) {
+  const config = {
+    apiKey,
+    authDomain: authDomain || `${projectId}.firebaseapp.com`,
+    projectId,
+    storageBucket: storageBucket || `${projectId}.firebasestorage.app`,
+    messagingSenderId,
+    appId,
+  };
+
+  firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(config);
+  firebaseDb = rawDatabaseId
+    ? getFirestore(firebaseApp, rawDatabaseId)
+    : getFirestore(firebaseApp);
+  firebaseAuth = getAuth(firebaseApp);
+  firebaseGoogleProvider = new GoogleAuthProvider();
+  firebaseGoogleProvider.setCustomParameters({ prompt: 'select_account' });
+}
 
 export function isFirebaseReady(): boolean {
   return firebaseDb !== null && firebaseAuth !== null;
@@ -27,14 +58,18 @@ export function isFirebaseReady(): boolean {
 
 export function getFirebaseDb(): Firestore {
   if (!firebaseDb) {
-    throw new Error('Firebase Firestore is not initialized yet.');
+    throw new Error(
+      'Firebase Firestore is not configured. Add the VITE_FIREBASE_* environment variables.',
+    );
   }
   return firebaseDb;
 }
 
 export function getFirebaseAuth(): Auth {
   if (!firebaseAuth) {
-    throw new Error('Firebase Auth is not initialized yet.');
+    throw new Error(
+      'Firebase Authentication is not configured. Add the VITE_FIREBASE_* environment variables.',
+    );
   }
   return firebaseAuth;
 }
@@ -46,56 +81,6 @@ export function getGoogleProvider(): GoogleAuthProvider {
     firebaseGoogleProvider = provider;
   }
   return firebaseGoogleProvider;
-}
-
-/**
- * Loads Firebase Web SDK config strictly at runtime from the authenticated
- * backend endpoint (/api/firebase-config) so no keys or project IDs are
- * hardcoded or bundled into static frontend assets.
- */
-export async function initFirebaseClient(
-  authFetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
-): Promise<boolean> {
-  if (isFirebaseReady()) return true;
-  if (initPromise) return initPromise;
-
-  initPromise = (async () => {
-    try {
-      const res = await authFetch('/api/firebase-config', {
-        method: 'GET',
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
-      if (!res.ok) return false;
-      const data = (await res.json()) as { config?: Partial<ClientFirebaseConfig> };
-      const cfg = data.config;
-      if (!cfg?.apiKey || !cfg?.projectId || !cfg?.appId) return false;
-
-      const dbId = cfg.firestoreDatabaseId?.trim() || '(default)';
-      firebaseApp = initializeApp({
-        apiKey: cfg.apiKey,
-        authDomain: cfg.authDomain || `${cfg.projectId}.firebaseapp.com`,
-        projectId: cfg.projectId,
-        storageBucket: cfg.storageBucket || `${cfg.projectId}.firebasestorage.app`,
-        messagingSenderId: cfg.messagingSenderId || '',
-        appId: cfg.appId,
-      });
-      firebaseDb = dbId === '(default)' ? getFirestore(firebaseApp) : getFirestore(firebaseApp, dbId);
-      firebaseAuth = getAuth(firebaseApp);
-      firebaseGoogleProvider = getGoogleProvider();
-      firebaseProjectId = cfg.projectId;
-      firebaseDatabaseId = dbId;
-      return true;
-    } catch {
-      return false;
-    } finally {
-      if (!isFirebaseReady()) {
-        initPromise = null;
-      }
-    }
-  })();
-
-  return initPromise;
 }
 
 export enum OperationType {

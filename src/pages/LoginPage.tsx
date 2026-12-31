@@ -1,15 +1,14 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Lock, User, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
+import { Eye, EyeOff, Lock, Mail, ShieldCheck, AlertCircle, Loader2, AlertTriangle } from 'lucide-react';
 import { useAdminAuth } from '../context/AdminAuthContext';
 import { SchoolBusIllustration } from '../components/SchoolBusIllustration';
+import { formatErrorMessage } from '../utils/errors';
 
 export function LoginPage() {
-  const { configured, login, setupAdmin } = useAdminAuth();
-  const isSetupMode = configured === false;
+  const { isConfigured, missingEnvVars, login } = useAdminAuth();
 
-  const [username, setUsername] = useState('');
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -18,36 +17,25 @@ export function LoginPage() {
     e.preventDefault();
     setError(null);
 
-    const trimmedUser = username.trim();
-    if (!trimmedUser || !password) {
-      setError('Please enter both username and password.');
+    if (!isConfigured) {
+      setError('Firebase environment variables are missing. Configure them before signing in.');
       return;
     }
 
-    if (isSetupMode) {
-      if (trimmedUser.length < 3) {
-        setError('Admin username must be at least 3 characters.');
-        return;
-      }
-      if (password.length < 6) {
-        setError('Admin password must be at least 6 characters.');
-        return;
-      }
-      if (password !== confirmPassword) {
-        setError('Passwords do not match.');
-        return;
-      }
+    const trimmedEmail = email.trim();
+    if (!trimmedEmail || !password) {
+      setError('Please enter both email and password.');
+      return;
     }
 
     setSubmitting(true);
     try {
-      const result = isSetupMode
-        ? await setupAdmin(trimmedUser, password)
-        : await login(trimmedUser, password);
-
+      const result = await login(trimmedEmail, password);
       if (!result.ok) {
-        setError(result.error || 'Authentication failed.');
+        setError(formatErrorMessage(result.error, 'Invalid email or password.'));
       }
+    } catch (err) {
+      setError(formatErrorMessage(err, 'Unable to sign in right now. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -109,7 +97,7 @@ export function LoginPage() {
             </div>
           </section>
 
-          {/* Right Form Panel — Direct Admin Login (No Signup) */}
+          {/* Right Form Panel — Direct Admin Email Login (No Signup / No Setup) */}
           <section className="lg:col-span-6 bg-white px-7 py-9 sm:px-12 sm:py-11 flex flex-col justify-center">
             <div className="w-full max-w-sm mx-auto">
               <div className="w-44 mx-auto -mt-2 mb-3">
@@ -121,14 +109,29 @@ export function LoginPage() {
                   className="text-2xl sm:text-[26px] font-bold text-[#001B4E]"
                   style={{ fontFamily: 'var(--font-display)' }}
                 >
-                  {isSetupMode ? 'Setup Admin ID' : 'NEPS Admin Login'}
+                  NEPS Admin Login
                 </h2>
                 <p className="text-sm text-zinc-500 mt-1">
-                  {isSetupMode
-                    ? 'Create the single administrator username and password for first-time access.'
-                    : 'Sign in with your administrator username and password'}
+                  Sign in with your administrator email and password
                 </p>
               </div>
+
+              {!isConfigured && (
+                <div
+                  role="alert"
+                  className="mb-5 flex items-start gap-2.5 rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900"
+                >
+                  <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-600" />
+                  <div>
+                    <p className="font-semibold">Firebase configuration missing</p>
+                    <p className="mt-0.5 leading-relaxed">
+                      Add these environment variables in your host settings (or local{' '}
+                      <span className="font-mono">.env</span>):{' '}
+                      <span className="font-mono">{missingEnvVars.join(', ')}</span>
+                    </p>
+                  </div>
+                </div>
+              )}
 
               {error && (
                 <div
@@ -136,30 +139,30 @@ export function LoginPage() {
                   className="mb-5 flex items-start gap-2.5 rounded-xl bg-red-50 border border-red-200 px-3.5 py-2.5 text-sm text-[#DC2626]"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-                  <span>{error}</span>
+                  <span>{formatErrorMessage(error)}</span>
                 </div>
               )}
 
               <form onSubmit={handleSubmit} className="space-y-5" noValidate>
                 <div>
                   <label
-                    htmlFor="admin-username"
+                    htmlFor="admin-email"
                     className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1"
                   >
-                    Admin Username
+                    Admin Email
                   </label>
                   <div className="relative flex items-center border-b-2 border-zinc-200 focus-within:border-[#001B4E] transition-colors">
-                    <User className="w-4 h-4 text-zinc-400 mr-3 shrink-0" />
+                    <Mail className="w-4 h-4 text-zinc-400 mr-3 shrink-0" />
                     <input
-                      id="admin-username"
-                      name="username"
-                      type="text"
-                      autoComplete="username"
+                      id="admin-email"
+                      name="email"
+                      type="email"
+                      autoComplete="email"
                       autoFocus
                       required
-                      value={username}
-                      onChange={(e) => setUsername(e.target.value)}
-                      placeholder={isSetupMode ? 'Choose admin username (e.g. neps_admin)' : 'Enter admin username'}
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="admin@school.edu"
                       className="w-full py-2.5 bg-transparent text-sm font-medium text-[#18181B] placeholder:text-zinc-400 focus:outline-none"
                     />
                   </div>
@@ -178,11 +181,11 @@ export function LoginPage() {
                       id="admin-password"
                       name="password"
                       type={showPassword ? 'text' : 'password'}
-                      autoComplete={isSetupMode ? 'new-password' : 'current-password'}
+                      autoComplete="current-password"
                       required
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      placeholder={isSetupMode ? 'Create password (min. 6 characters)' : 'Enter password'}
+                      placeholder="Enter password"
                       className="w-full py-2.5 pr-9 bg-transparent text-sm font-medium text-[#18181B] placeholder:text-zinc-400 focus:outline-none"
                     />
                     <button
@@ -196,51 +199,26 @@ export function LoginPage() {
                   </div>
                 </div>
 
-                {isSetupMode && (
-                  <div>
-                    <label
-                      htmlFor="admin-confirm-password"
-                      className="block text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-1"
-                    >
-                      Confirm Password
-                    </label>
-                    <div className="relative flex items-center border-b-2 border-zinc-200 focus-within:border-[#001B4E] transition-colors">
-                      <Lock className="w-4 h-4 text-zinc-400 mr-3 shrink-0" />
-                      <input
-                        id="admin-confirm-password"
-                        name="confirmPassword"
-                        type={showPassword ? 'text' : 'password'}
-                        autoComplete="new-password"
-                        required
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        placeholder="Re-enter admin password"
-                        className="w-full py-2.5 bg-transparent text-sm font-medium text-[#18181B] placeholder:text-zinc-400 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                )}
-
                 <div className="pt-3">
                   <button
                     type="submit"
-                    disabled={submitting}
+                    disabled={submitting || !isConfigured}
                     className="w-full h-12 rounded-full bg-[#E56B45] hover:bg-[#D45A35] active:scale-[0.99] disabled:opacity-70 disabled:cursor-not-allowed text-white font-bold text-sm tracking-widest uppercase shadow-lg shadow-[#E56B45]/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
                   >
                     {submitting ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>{isSetupMode ? 'Setting up...' : 'Signing in...'}</span>
+                        <span>Signing in...</span>
                       </>
                     ) : (
-                      <span>{isSetupMode ? 'Save Admin & Sign In' : 'Sign In'}</span>
+                      <span>Sign In</span>
                     )}
                   </button>
                 </div>
               </form>
 
               <p className="mt-6 text-center text-xs text-zinc-400">
-                Only authorized NEPS administrator IDs are permitted to access this portal.
+                Only authorized NEPS administrator accounts are permitted to access this portal.
               </p>
             </div>
           </section>
