@@ -460,6 +460,18 @@ async function startServer(): Promise<void> {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
+  app.use('/api', (err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err && typeof err === 'object' && 'type' in err && (err as { type?: string }).type === 'entity.parse.failed') {
+      res.status(400).json({ error: 'Invalid JSON request body.' });
+      return;
+    }
+    if (err && typeof err === 'object' && 'status' in err && (err as { status?: number }).status === 413) {
+      res.status(413).json({ error: 'Request payload is too large.' });
+      return;
+    }
+    res.status(500).json({ error: 'Unexpected server error.' });
+  });
+
   if (!IS_PROD) {
     const vite = await createViteServer({
       server: { middlewareMode: true },

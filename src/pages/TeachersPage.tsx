@@ -91,15 +91,23 @@ export function TeachersPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (pendingEdit?.type === 'teacher') {
+    if (!pendingEdit) return;
+    if (pendingEdit.type === 'teacher') {
       const target = staff.find((s) => s.id === pendingEdit.id);
       if (target) {
         setEditingTeacher(target);
         setFormOpen(true);
       }
       setPendingEdit(null);
+    } else if (pendingEdit.type === 'teacherTimetable') {
+      const target = staff.find((s) => s.id === pendingEdit.id && s.role === 'Teacher' && s.status === 'Active');
+      if (target) {
+        setSelectedTeacherId(target.id);
+        setTeachersTab('timetable');
+      }
+      setPendingEdit(null);
     }
-  }, [pendingEdit, staff, setPendingEdit]);
+  }, [pendingEdit, staff, setPendingEdit, setTeachersTab]);
 
   const effectiveSelectedTeacher =
     activeTeachers.find((t) => t.id === selectedTeacherId) || activeTeachers[0] || null;

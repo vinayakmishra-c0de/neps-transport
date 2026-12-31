@@ -86,7 +86,7 @@ interface ToastMessage {
 }
 
 export type PendingEditTarget =
-  | { type: 'vehicle' | 'route' | 'student' | 'staff' | 'teacher'; id: string }
+  | { type: 'vehicle' | 'route' | 'student' | 'staff' | 'teacher' | 'teacherTimetable'; id: string }
   | null;
 
 interface AppContextValue {

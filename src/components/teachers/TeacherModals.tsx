@@ -183,10 +183,12 @@ export function TeacherFormModal({
   const [qualification, setQualification] = useState('');
   const [roomNumber, setRoomNumber] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setSaving(false);
     if (editing) {
       setName(editing.name);
       setPhone(editing.phone);
@@ -220,6 +222,7 @@ export function TeacherFormModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const cleanName = clampStr(name, VALIDATION_LIMITS.personName.max);
     if (cleanName.length < 2) {
       setError('Teacher name is required.');
@@ -244,6 +247,7 @@ export function TeacherFormModal({
       return;
     }
 
+    setSaving(true);
     const ok = await saveTeacherWithRoutine(
       {
         name: cleanName,
@@ -267,6 +271,7 @@ export function TeacherFormModal({
       },
       editing?.id
     );
+    setSaving(false);
     if (ok) onClose();
   };
 
@@ -361,9 +366,10 @@ export function TeacherFormModal({
           </button>
           <button
             type="submit"
-            className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer"
+            disabled={saving}
+            className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer"
           >
-            {editing ? 'Save Changes' : 'Add Teacher'}
+            {saving ? 'Saving...' : editing ? 'Save Changes' : 'Add Teacher'}
           </button>
         </div>
       </form>

@@ -51,10 +51,15 @@ export function StaffModal({
   const [allowedPaidLeaves, setAllowedPaidLeaves] = useState('2');
   const [bankUpi, setBankUpi] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const effectiveRole = (customRoleMode ? customRole : role).trim();
+  const showLicenseExpiry = effectiveRole === 'Driver' || effectiveRole === 'Co-pilot';
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setSaving(false);
     setCustomRoleMode(false);
     setCustomRole('');
     if (editing) {
@@ -86,6 +91,7 @@ export function StaffModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const cleanName = clampStr(name, VALIDATION_LIMITS.personName.max);
     if (cleanName.length < 2) {
       setError('Staff name is required.');
@@ -119,6 +125,7 @@ export function StaffModal({
       return;
     }
 
+    setSaving(true);
     const ok = await saveStaff(
       {
         name: cleanName,
@@ -136,6 +143,7 @@ export function StaffModal({
       },
       editing?.id
     );
+    setSaving(false);
     if (ok) onClose();
   };
 
@@ -236,7 +244,7 @@ export function StaffModal({
             <label className={labelClass}>KYC / Aadhaar / License No. *</label>
             <input type="text" value={kycId} onChange={(e) => setKycId(e.target.value)} placeholder="DL04 20180045219" className={`${inputClass} font-mono`} />
           </div>
-          {!customRoleMode && (role === 'Driver' || role === 'Co-pilot') && (
+          {showLicenseExpiry && (
             <div>
               <label className={labelClass}>Driving License Expiry</label>
               <input type="date" value={licenseExpiry} onChange={(e) => setLicenseExpiry(e.target.value)} className={inputClass} />
@@ -263,8 +271,8 @@ export function StaffModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-zinc-50 cursor-pointer">
             Cancel
           </button>
-          <button type="submit" className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer">
-            {editing ? 'Save Profile' : 'Add Staff'}
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer">
+            {saving ? 'Saving...' : editing ? 'Save Profile' : 'Add Staff'}
           </button>
         </div>
       </form>
@@ -289,10 +297,12 @@ export function AdvanceModal({
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setSaving(false);
     setStaffId(defaultStaffId || activeStaff[0]?.id || '');
     setDate(getTodayIso());
     setAmount('');
@@ -301,6 +311,7 @@ export function AdvanceModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const amt = Number(amount);
     if (!staffId) {
       setError('Select a staff member.');
@@ -314,6 +325,7 @@ export function AdvanceModal({
       setError('Enter a valid advance amount between ₹1 and ₹5,00,000.');
       return;
     }
+    setSaving(true);
     const ok = await addAdvance({
       staffId,
       monthKey: date.slice(0, 7) || selectedMonthKey,
@@ -321,6 +333,7 @@ export function AdvanceModal({
       amount: Math.round(amt),
       note: clampStr(note, VALIDATION_LIMITS.note.max),
     });
+    setSaving(false);
     if (ok) onClose();
   };
 
@@ -368,8 +381,8 @@ export function AdvanceModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-zinc-50 cursor-pointer">
             Cancel
           </button>
-          <button type="submit" className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer">
-            Save Advance
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer">
+            {saving ? 'Saving...' : 'Save Advance'}
           </button>
         </div>
       </form>

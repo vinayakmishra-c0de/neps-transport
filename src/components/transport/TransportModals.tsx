@@ -403,10 +403,12 @@ export function RouteModal({
   const [area, setArea] = useState('');
   const [stops, setStops] = useState<RouteStop[]>([]);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setSaving(false);
     if (editing) {
       setName(editing.name);
       setCode(editing.code);
@@ -436,6 +438,7 @@ export function RouteModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const cleanName = clampStr(name, VALIDATION_LIMITS.routeName.max);
     const cleanCode = clampStr(code, VALIDATION_LIMITS.routeCode.max);
     if (cleanName.length < 2 || !cleanCode) {
@@ -457,6 +460,7 @@ export function RouteModal({
       return;
     }
 
+    setSaving(true);
     const ok = await saveRoute(
       {
         name: cleanName,
@@ -467,6 +471,7 @@ export function RouteModal({
       },
       editing?.id
     );
+    setSaving(false);
     if (ok) onClose();
   };
 
@@ -561,8 +566,8 @@ export function RouteModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-zinc-50 cursor-pointer">
             Cancel
           </button>
-          <button type="submit" className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer">
-            {editing ? 'Save Route' : 'Create Route'}
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer">
+            {saving ? 'Saving...' : editing ? 'Save Route' : 'Create Route'}
           </button>
         </div>
       </form>
@@ -594,10 +599,12 @@ export function StudentModal({
   const [monthlyFee, setMonthlyFee] = useState('1500');
   const [feeStatus, setFeeStatus] = useState<FeeStatus>('Pending');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setSaving(false);
     if (editing) {
       setName(editing.name);
       setClassName(editing.className);
@@ -644,6 +651,7 @@ export function StudentModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const cleanName = clampStr(name, VALIDATION_LIMITS.personName.max);
     const cleanFather = clampStr(fatherName, VALIDATION_LIMITS.personName.max);
     if (cleanName.length < 2 || cleanFather.length < 2) {
@@ -663,6 +671,7 @@ export function StudentModal({
       return;
     }
 
+    setSaving(true);
     const ok = await saveStudent(
       {
         name: cleanName,
@@ -680,6 +689,7 @@ export function StudentModal({
       },
       editing?.id
     );
+    setSaving(false);
     if (ok) onClose();
   };
 
@@ -817,8 +827,8 @@ export function StudentModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-zinc-50 cursor-pointer">
             Cancel
           </button>
-          <button type="submit" className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer">
-            {editing ? 'Save Student' : 'Map Student'}
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer">
+            {saving ? 'Saving...' : editing ? 'Save Student' : 'Map Student'}
           </button>
         </div>
       </form>
@@ -845,10 +855,12 @@ export function ExpenseModal({
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     setError('');
+    setSaving(false);
     setVehicleId(defaultVehicleId || activeVehicles[0]?.id || '');
     setDate(getTodayIso());
     setCategory('Diesel');
@@ -858,6 +870,7 @@ export function ExpenseModal({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     const amt = Number(amount);
     if (!vehicleId) {
       setError('Select a vehicle.');
@@ -871,6 +884,7 @@ export function ExpenseModal({
       setError('Enter a valid expense amount between ₹1 and ₹10,00,000.');
       return;
     }
+    setSaving(true);
     const ok = await addExpense({
       vehicleId,
       monthKey: date.slice(0, 7) || selectedMonthKey,
@@ -879,6 +893,7 @@ export function ExpenseModal({
       amount: Math.round(amt),
       note: clampStr(note, VALIDATION_LIMITS.note.max),
     });
+    setSaving(false);
     if (ok) onClose();
   };
 
@@ -935,8 +950,8 @@ export function ExpenseModal({
           <button type="button" onClick={onClose} className="px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-zinc-50 cursor-pointer">
             Cancel
           </button>
-          <button type="submit" className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer">
-            Save Expense
+          <button type="submit" disabled={saving} className="px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer">
+            {saving ? 'Saving...' : 'Save Expense'}
           </button>
         </div>
       </form>

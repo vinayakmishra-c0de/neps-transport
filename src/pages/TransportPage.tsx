@@ -79,6 +79,7 @@ export function TransportPage() {
     bulkAddVehicles,
     bulkAddStudents,
     deleteExpense,
+    user,
     showToast,
   } = useApp();
 
@@ -121,6 +122,15 @@ export function TransportPage() {
       return true;
     });
   }, [activeStudents, studentVehicleFilter, studentFeeFilter]);
+
+  useEffect(() => {
+    if (
+      studentVehicleFilter !== 'all' &&
+      !activeVehicles.some((v) => v.id === studentVehicleFilter)
+    ) {
+      setStudentVehicleFilter('all');
+    }
+  }, [activeVehicles, studentVehicleFilter]);
 
   useEffect(() => {
     if (!pendingEdit) return;
@@ -166,7 +176,7 @@ export function TransportPage() {
 
   const handleVehicleImport = async (file: File) => {
     try {
-      const parsed = await parseVehiclesExcel(file, 'local_demo');
+      const parsed = await parseVehiclesExcel(file, user?.uid || 'local_demo');
       if (parsed.length === 0) {
         showToast('No valid vehicle rows found. Check sample format.', 'error');
         return;
@@ -179,7 +189,7 @@ export function TransportPage() {
 
   const handleStudentImport = async (file: File) => {
     try {
-      const parsed = await parseStudentsExcel(file, 'local_demo', activeVehicles);
+      const parsed = await parseStudentsExcel(file, user?.uid || 'local_demo', activeVehicles);
       if (parsed.length === 0) {
         showToast('No valid student rows found. Check sample format.', 'error');
         return;

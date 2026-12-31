@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   Bus,
   CheckCircle2,
   Clock,
@@ -88,6 +87,7 @@ export function DetailViewModal({
     toggleStudentFeeStatus,
     setActivePage,
     setTeachersTab,
+    setPendingEdit,
     showToast,
   } = useApp();
 
@@ -1044,6 +1044,7 @@ export function DetailViewModal({
                 type="button"
                 onClick={() => {
                   onClose();
+                  setPendingEdit({ type: 'teacherTimetable', id: member.id });
                   setTeachersTab('timetable');
                   setActivePage('teachers');
                 }}

@@ -671,7 +671,15 @@ function parseExcelFile(file: File): Promise<Record<string, unknown>[]> {
       try {
         const data = new Uint8Array(e.target?.result as ArrayBuffer);
         const wb = XLSX.read(data, { type: 'array' });
+        if (!wb.SheetNames.length) {
+          resolve([]);
+          return;
+        }
         const firstSheet = wb.Sheets[wb.SheetNames[0]];
+        if (!firstSheet) {
+          resolve([]);
+          return;
+        }
         const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(firstSheet, { defval: '' });
         resolve(rows);
       } catch (err) {
@@ -683,19 +691,35 @@ function parseExcelFile(file: File): Promise<Record<string, unknown>[]> {
   });
 }
 
+function isRealCalendarDate(y: number, m: number, d: number): boolean {
+  if (!Number.isInteger(y) || !Number.isInteger(m) || !Number.isInteger(d)) return false;
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
 function normalizeDateCell(val: unknown): string {
   if (!val) return '';
   if (typeof val === 'number') {
     const parsed = XLSX.SSF.parse_date_code(val);
-    if (parsed) {
+    if (parsed && isRealCalendarDate(parsed.y, parsed.m, parsed.d)) {
       return `${parsed.y}-${String(parsed.m).padStart(2, '0')}-${String(parsed.d).padStart(2, '0')}`;
     }
+    return '';
   }
   const s = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (iso && isRealCalendarDate(Number(iso[1]), Number(iso[2]), Number(iso[3]))) {
+    return s;
+  }
   const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
   if (dmy) {
-    return `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}`;
+    const d = Number(dmy[1]);
+    const m = Number(dmy[2]);
+    const y = Number(dmy[3]);
+    if (isRealCalendarDate(y, m, d)) {
+      return `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
   }
   return '';
 }

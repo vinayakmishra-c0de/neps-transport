@@ -275,6 +275,7 @@ export function SmartSearchModal({ item, onClose }: SmartSearchModalProps) {
             <button
               type="button"
               onClick={() => {
+                setPendingEdit({ type: 'teacherTimetable', id: member.id });
                 setTeachersTab('timetable');
                 setActivePage('teachers');
                 onClose();

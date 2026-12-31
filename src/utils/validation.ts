@@ -59,5 +59,9 @@ export function isValidIndianMobile(val: string): boolean {
 }
 
 export function isValidIsoDate(val: string): boolean {
-  return VALIDATION_PATTERNS.isoDate.test(val);
+  if (!VALIDATION_PATTERNS.isoDate.test(val)) return false;
+  const [y, m, d] = val.split('-').map(Number);
+  if (y < 1900 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
 }

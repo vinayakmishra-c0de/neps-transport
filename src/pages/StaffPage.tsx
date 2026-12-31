@@ -81,6 +81,7 @@ export function StaffPage() {
     setAttendanceCell,
     markAllPresentToday,
     deleteAdvance,
+    user,
     showToast,
   } = useApp();
 
@@ -121,6 +122,12 @@ export function StaffPage() {
     }
     return ['all', ...Array.from(set)];
   }, [activeStaff]);
+
+  useEffect(() => {
+    if (roleFilter !== 'all' && !roleOptions.includes(roleFilter)) {
+      setRoleFilter('all');
+    }
+  }, [roleOptions, roleFilter]);
 
   const filteredDirectoryStaff = useMemo(
     () => activeStaff.filter((s) => roleFilter === 'all' || s.role === roleFilter),
@@ -216,7 +223,7 @@ export function StaffPage() {
 
   const handleStaffImport = async (file: File) => {
     try {
-      const parsed = await parseStaffExcel(file, 'local_demo');
+      const parsed = await parseStaffExcel(file, user?.uid || 'local_demo');
       if (parsed.length === 0) {
         showToast('No valid staff rows found. Check sample format.', 'error');
         return;
