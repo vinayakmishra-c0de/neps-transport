@@ -1,0 +1,166 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Outfit", system-ui, sans-serif;
+  --font-sans: "Inter", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-bus-yellow: #FDEE00;
+  --color-bus-yellow-hover: #E5D700;
+  --color-asphalt: #18181B;
+  --color-slate-deep: #27272A;
+  --color-canvas: #F8F9FA;
+  --color-pale-yellow: #FEFCE8;
+  --color-pale-yellow-border: #FDE047;
+}
+
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    background-color: #F8F9FA;
+    color: #18181B;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-display);
+    color: #18181B;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Smooth slim scrollbars for dense tables & 31-day attendance grid */
+.table-scroll::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.table-scroll::-webkit-scrollbar-track {
+  background: #F1F2F4;
+}
+.table-scroll::-webkit-scrollbar-thumb {
+  background: #D4D4D8;
+  border-radius: 4px;
+}
+.table-scroll::-webkit-scrollbar-thumb:hover {
+  background: #A1A1AA;
+}
+
+/* Sticky column edge shadows for 31-day attendance grid */
+.sticky-col-left {
+  box-shadow: 4px 0 8px -4px rgba(24, 24, 27, 0.14);
+}
+.sticky-col-right {
+  box-shadow: -4px 0 8px -4px rgba(24, 24, 27, 0.14);
+}
+
+/* Compositor-only slide-over drawer and toast motion */
+@keyframes drawerSlideIn {
+  from {
+    transform: translateX(100%);
+    opacity: 0.92;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
+}
+.drawer-enter {
+  animation: drawerSlideIn 190ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes toastSlideUp {
+  from {
+    transform: translateY(12px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.toast-enter {
+  animation: toastSlideUp 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drawer-enter,
+  .toast-enter {
+    animation: none;
+  }
+}
+
+/* Strict A4 Print CSS for Driver Sheets, Salary Slips & Timetables */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #000000 !important;
+    font-family: "Inter", system-ui, sans-serif !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  aside,
+  header,
+  footer,
+  nav,
+  button,
+  .no-print {
+    display: none !important;
+  }
+
+  main {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: none !important;
+  }
+
+  .print-only {
+    display: block !important;
+  }
+
+  .print-sheet {
+    position: static !important;
+    width: 100% !important;
+    max-width: none !important;
+    box-shadow: none !important;
+    border: none !important;
+    border-radius: 0 !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #FFFFFF !important;
+    color: #000000 !important;
+  }
+
+  .print-sheet table {
+    border-collapse: collapse !important;
+    width: 100% !important;
+  }
+
+  .print-sheet th,
+  .print-sheet td {
+    border: 1px solid #18181B !important;
+    color: #000000 !important;
+  }
+
+  .print-sheet thead th {
+    background: #F4F4F5 !important;
+    color: #000000 !important;
+  }
+
+  tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}
+
+.print-only {
+  display: none;
+}

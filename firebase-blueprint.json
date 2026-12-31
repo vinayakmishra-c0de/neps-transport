@@ -1,0 +1,205 @@
+{
+  "entities": {
+    "School": {
+      "title": "School",
+      "description": "Tenant root document holding school branding and configuration for printable sheets.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "address": { "type": "string", "maxLength": 240 },
+        "phone": { "type": "string", "maxLength": 20, "pattern": "^[0-9+\\-\\s]{6,20}$" },
+        "academicYear": { "type": "string", "maxLength": 20 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "address", "phone", "academicYear", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "School transport vehicle with capacity, document expiries, assigned route, and crew references.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleNumber": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "type": { "type": "string", "enum": ["Bus", "Van", "Auto"] },
+        "capacity": { "type": "number" },
+        "routeId": { "type": "string", "maxLength": 128 },
+        "driverId": { "type": "string", "maxLength": 128 },
+        "copilotId": { "type": "string", "maxLength": 128 },
+        "insuranceExpiry": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "fitnessExpiry": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "pucExpiry": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "permitExpiry": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "status": { "type": "string", "enum": ["Active", "Archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "vehicleNumber", "type", "capacity", "insuranceExpiry", "fitnessExpiry", "pucExpiry", "permitExpiry", "status", "createdAt", "updatedAt"]
+    },
+    "TransportRoute": {
+      "title": "TransportRoute",
+      "description": "Decoupled route defining pickup/drop stops and timings independent of drivers.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "area": { "type": "string", "maxLength": 120 },
+        "stops": { "type": "array" },
+        "status": { "type": "string", "enum": ["Active", "Archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "code", "stops", "status", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Student enrolled in school transport with stop, timing, fee amount, and fee status.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "className": { "type": "string", "maxLength": 20 },
+        "fatherName": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 10, "maxLength": 15, "pattern": "^[0-9]{10,12}$" },
+        "address": { "type": "string", "maxLength": 200 },
+        "vehicleId": { "type": "string", "maxLength": 128 },
+        "routeId": { "type": "string", "maxLength": 128 },
+        "stopName": { "type": "string", "maxLength": 80 },
+        "timing": { "type": "string", "maxLength": 20 },
+        "monthlyFee": { "type": "number" },
+        "feeStatus": { "type": "string", "enum": ["Paid", "Pending"] },
+        "status": { "type": "string", "enum": ["Active", "Archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "fatherName", "phone", "address", "vehicleId", "stopName", "timing", "monthlyFee", "feeStatus", "status", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Single source of truth staff master record including drivers, co-pilots, teachers, and support staff.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "phone": { "type": "string", "minLength": 10, "maxLength": 15, "pattern": "^[0-9]{10,12}$" },
+        "emergencyContact": { "type": "string", "maxLength": 15 },
+        "address": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["Driver", "Co-pilot", "Teacher", "Peon", "Guard", "Accountant"] },
+        "joiningDate": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "kycId": { "type": "string", "maxLength": 40 },
+        "licenseExpiry": { "type": "string", "maxLength": 10 },
+        "monthlySalary": { "type": "number" },
+        "allowedPaidLeaves": { "type": "number" },
+        "bankUpi": { "type": "string", "maxLength": 100 },
+        "status": { "type": "string", "enum": ["Active", "Archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "name", "phone", "role", "joiningDate", "kycId", "monthlySalary", "allowedPaidLeaves", "status", "createdAt", "updatedAt"]
+    },
+    "VehicleExpense": {
+      "title": "VehicleExpense",
+      "description": "Monthly operating expense logged against a specific school vehicle.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "vehicleId": { "type": "string", "maxLength": 128 },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "category": { "type": "string", "enum": ["Diesel", "Repair/Maintenance", "Driver/Co-pilot Salary", "Other"] },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "vehicleId", "monthKey", "date", "category", "amount", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Monthly attendance register record per staff member storing day codes P, A, HD, HL.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "days": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "staffId", "monthKey", "days", "createdAt", "updatedAt"]
+    },
+    "StaffAdvance": {
+      "title": "StaffAdvance",
+      "description": "Mid-month cash advance (udhaar) issued to a staff member.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "maxLength": 128 },
+        "monthKey": { "type": "string", "maxLength": 7, "pattern": "^\\d{4}-\\d{2}$" },
+        "date": { "type": "string", "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "amount": { "type": "number" },
+        "note": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "staffId", "monthKey", "date", "amount", "createdAt", "updatedAt"]
+    },
+    "TeacherRoutine": {
+      "title": "TeacherRoutine",
+      "description": "Class teacher assignment, subject metadata, and Mon-Sat period-by-period teaching routine linked to a Teacher staff record.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "staffId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classTeacherOf": { "type": "string", "maxLength": 40 },
+        "subjects": { "type": "string", "maxLength": 120 },
+        "qualification": { "type": "string", "maxLength": 80 },
+        "roomNumber": { "type": "string", "maxLength": 30 },
+        "schedule": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "staffId", "classTeacherOf", "subjects", "schedule", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/schools/{ownerId}": {
+      "schema": { "$ref": "#/entities/School" },
+      "description": "School profile owned strictly by authenticated user UID."
+    },
+    "/schools/{ownerId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Vehicles fleet belonging to the school."
+    },
+    "/schools/{ownerId}/routes/{routeId}": {
+      "schema": { "$ref": "#/entities/TransportRoute" },
+      "description": "Decoupled routes and stops belonging to the school."
+    },
+    "/schools/{ownerId}/students/{studentId}": {
+      "schema": { "$ref": "#/entities/Student" },
+      "description": "Student transport enrollments belonging to the school."
+    },
+    "/schools/{ownerId}/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Master staff directory belonging to the school."
+    },
+    "/schools/{ownerId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/VehicleExpense" },
+      "description": "Vehicle operating expenses for monthly P&L calculation."
+    },
+    "/schools/{ownerId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Monthly staff attendance register maps."
+    },
+    "/schools/{ownerId}/advances/{advanceId}": {
+      "schema": { "$ref": "#/entities/StaffAdvance" },
+      "description": "Staff mid-month cash advances (udhaar)."
+    },
+    "/schools/{ownerId}/teacherRoutines/{staffId}": {
+      "schema": { "$ref": "#/entities/TeacherRoutine" },
+      "description": "Teacher class-teacher assignments and weekly period-by-period routines."
+    }
+  }
+}

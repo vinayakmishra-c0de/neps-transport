@@ -1,0 +1,6 @@
+{
+  "name": "CampusFleet — School Transport & Staff Management",
+  "description": "Production-ready school transport, route mapping, vehicle P&L, staff directory, attendance register, and auto-payroll management system designed for Indian schools (INR, +91, DD/MM/YYYY).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

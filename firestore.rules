@@ -1,0 +1,428 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && request.auth.token.email == 'vinayakmishra923@gmail.com';
+    }
+
+    function isOwner(ownerId) {
+      return isSignedIn() && (request.auth.uid == ownerId || isAdmin());
+    }
+
+    function isVerifiedOwner(ownerId) {
+      return isVerified() && (request.auth.uid == ownerId || isAdmin());
+    }
+
+    function parentSchoolExists(ownerId) {
+      return exists(/databases/$(database)/documents/schools/$(ownerId));
+    }
+
+    function isSchoolOwnerViaParent(ownerId) {
+      return isVerified()
+        && parentSchoolExists(ownerId)
+        && (
+          get(/databases/$(database)/documents/schools/$(ownerId)).data.ownerId == request.auth.uid
+          || isAdmin()
+        );
+    }
+
+    function isValidIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidOptionalIsoDate(val) {
+      return val is string && (val.size() == 0 || (val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$')));
+    }
+
+    function isValidMonthKey(val) {
+      return val is string && val.size() == 7 && val.matches('^\\d{4}-\\d{2}$');
+    }
+
+    function isValidPhone(val) {
+      return val is string && val.size() >= 10 && val.size() <= 15 && val.matches('^[0-9]{10,12}$');
+    }
+
+    // --- Validation Blueprints ---
+    function isValidSchool(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'name', 'address', 'phone', 'academicYear', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'address', 'phone', 'academicYear', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.address is string && data.address.size() <= 240
+        && data.phone is string && data.phone.size() >= 6 && data.phone.size() <= 20 && data.phone.matches('^[0-9+\\-\\s]{6,20}$')
+        && data.academicYear is string && data.academicYear.size() >= 4 && data.academicYear.size() <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVehicle(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'vehicleNumber', 'type', 'capacity',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'vehicleNumber', 'type', 'capacity',
+          'routeId', 'driverId', 'copilotId',
+          'documents',
+          'insuranceExpiry', 'fitnessExpiry', 'pucExpiry', 'permitExpiry',
+          'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.vehicleNumber is string && data.vehicleNumber.size() >= 4 && data.vehicleNumber.size() <= 24
+        && data.type is string && data.type.size() >= 1 && data.type.size() <= 40
+        && data.capacity is number && data.capacity >= 1 && data.capacity <= 100
+        && (!('routeId' in data) || (data.routeId is string && data.routeId.size() <= 128))
+        && (!('driverId' in data) || (data.driverId is string && data.driverId.size() <= 128))
+        && (!('copilotId' in data) || (data.copilotId is string && data.copilotId.size() <= 128))
+        && (!('documents' in data) || (data.documents is list && data.documents.size() <= 20))
+        && (!('insuranceExpiry' in data) || isValidOptionalIsoDate(data.insuranceExpiry))
+        && (!('fitnessExpiry' in data) || isValidOptionalIsoDate(data.fitnessExpiry))
+        && (!('pucExpiry' in data) || isValidOptionalIsoDate(data.pucExpiry))
+        && (!('permitExpiry' in data) || isValidOptionalIsoDate(data.permitExpiry))
+        && data.status in ['Active', 'Archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoute(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'name', 'code', 'stops', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'code', 'area', 'stops', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && data.code is string && data.code.size() >= 1 && data.code.size() <= 20
+        && (!('area' in data) || (data.area is string && data.area.size() <= 120))
+        && data.stops is list && data.stops.size() <= 40
+        && (data.stops.size() == 0 || data.stops[0] is map)
+        && data.status in ['Active', 'Archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'fatherName', 'phone', 'address',
+          'vehicleId', 'stopName', 'timing', 'monthlyFee',
+          'feeStatus', 'status', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'className', 'fatherName', 'phone', 'address',
+          'vehicleId', 'routeId', 'stopName', 'timing', 'monthlyFee',
+          'feeStatus', 'status', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && (!('className' in data) || (data.className is string && data.className.size() <= 20))
+        && data.fatherName is string && data.fatherName.size() >= 2 && data.fatherName.size() <= 80
+        && isValidPhone(data.phone)
+        && data.address is string && data.address.size() <= 200
+        && data.vehicleId is string && data.vehicleId.size() <= 128
+        && (!('routeId' in data) || (data.routeId is string && data.routeId.size() <= 128))
+        && data.stopName is string && data.stopName.size() <= 80
+        && data.timing is string && data.timing.size() <= 20
+        && data.monthlyFee is number && data.monthlyFee >= 0 && data.monthlyFee <= 100000
+        && data.feeStatus in ['Paid', 'Pending']
+        && data.status in ['Active', 'Archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStaff(data, ownerId) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'phone', 'role', 'joiningDate',
+          'kycId', 'monthlySalary', 'allowedPaidLeaves', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'phone', 'emergencyContact', 'address',
+          'role', 'joiningDate', 'kycId', 'licenseExpiry',
+          'monthlySalary', 'allowedPaidLeaves', 'bankUpi', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+        && isValidPhone(data.phone)
+        && (!('emergencyContact' in data) || (data.emergencyContact is string && data.emergencyContact.size() <= 15))
+        && (!('address' in data) || (data.address is string && data.address.size() <= 200))
+        && data.role is string && data.role.size() >= 2 && data.role.size() <= 40
+        && isValidIsoDate(data.joiningDate)
+        && data.kycId is string && data.kycId.size() <= 40
+        && (!('licenseExpiry' in data) || isValidOptionalIsoDate(data.licenseExpiry))
+        && data.monthlySalary is number && data.monthlySalary >= 0 && data.monthlySalary <= 500000
+        && data.allowedPaidLeaves is number && data.allowedPaidLeaves >= 0 && data.allowedPaidLeaves <= 31
+        && (!('bankUpi' in data) || (data.bankUpi is string && data.bankUpi.size() <= 100))
+        && data.status in ['Active', 'Archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'vehicleId', 'monthKey', 'date', 'category', 'amount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'vehicleId', 'monthKey', 'date', 'category', 'amount', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.vehicleId is string && data.vehicleId.size() >= 1 && data.vehicleId.size() <= 128
+        && isValidMonthKey(data.monthKey)
+        && isValidIsoDate(data.date)
+        && data.category in ['Diesel', 'Repair/Maintenance', 'Driver/Co-pilot Salary', 'Other']
+        && data.amount is number && data.amount > 0 && data.amount <= 1000000
+        && (!('note' in data) || (data.note is string && data.note.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'staffId', 'monthKey', 'days', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'staffId', 'monthKey', 'days', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 128
+        && isValidMonthKey(data.monthKey)
+        && data.days is map && data.days.size() <= 31
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdvance(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'staffId', 'monthKey', 'date', 'amount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'staffId', 'monthKey', 'date', 'amount', 'note', 'createdAt', 'updatedAt'])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && data.staffId is string && data.staffId.size() >= 1 && data.staffId.size() <= 128
+        && isValidMonthKey(data.monthKey)
+        && isValidIsoDate(data.date)
+        && data.amount is number && data.amount > 0 && data.amount <= 500000
+        && (!('note' in data) || (data.note is string && data.note.size() <= 160))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeacherRoutine(data, ownerId) {
+      return data.keys().hasAll(['ownerId', 'staffId', 'classTeacherOf', 'subjects', 'schedule', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'ownerId', 'staffId', 'classTeacherOf', 'subjects',
+          'qualification', 'roomNumber', 'schedule', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == ownerId
+        && isValidId(data.staffId)
+        && data.classTeacherOf is string && data.classTeacherOf.size() <= 40
+        && data.subjects is string && data.subjects.size() <= 120
+        && (!('qualification' in data) || (data.qualification is string && data.qualification.size() <= 80))
+        && (!('roomNumber' in data) || (data.roomNumber is string && data.roomNumber.size() <= 30))
+        && data.schedule is map && data.schedule.size() <= 6
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- School Root Document ---
+    match /schools/{ownerId} {
+      allow get: if isValidId(ownerId) && isOwner(ownerId);
+      allow list: if isSignedIn() && (isAdmin() || resource.data.ownerId == request.auth.uid);
+      allow create: if isValidId(ownerId)
+        && isVerifiedOwner(ownerId)
+        && isValidSchool(incoming(), ownerId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(ownerId)
+        && isVerifiedOwner(ownerId)
+        && isValidSchool(incoming(), ownerId)
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'address', 'phone', 'academicYear', 'updatedAt']);
+      allow delete: if false;
+
+      match /vehicles/{vehicleId} {
+        allow get: if isValidId(ownerId) && isValidId(vehicleId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(vehicleId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidVehicle(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(vehicleId)
+          && isValidVehicle(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'vehicleNumber', 'type', 'capacity', 'routeId', 'driverId', 'copilotId',
+            'documents', 'insuranceExpiry', 'fitnessExpiry', 'pucExpiry', 'permitExpiry',
+            'status', 'updatedAt'
+          ]);
+        allow delete: if isValidId(ownerId) && isValidId(vehicleId) && isSchoolOwnerViaParent(ownerId);
+      }
+
+      match /routes/{routeId} {
+        allow get: if isValidId(ownerId) && isValidId(routeId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(routeId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidRoute(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(routeId)
+          && isValidRoute(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'area', 'stops', 'status', 'updatedAt']);
+        allow delete: if isValidId(ownerId) && isValidId(routeId) && isAdmin();
+      }
+
+      match /students/{studentId} {
+        allow get: if isValidId(ownerId) && isValidId(studentId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(studentId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidStudent(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(studentId)
+          && isValidStudent(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'className', 'fatherName', 'phone', 'address',
+            'vehicleId', 'routeId', 'stopName', 'timing', 'monthlyFee',
+            'feeStatus', 'status', 'updatedAt'
+          ]);
+        allow delete: if isValidId(ownerId) && isValidId(studentId) && isAdmin();
+      }
+
+      match /staff/{staffId} {
+        allow get: if isValidId(ownerId) && isValidId(staffId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(staffId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidStaff(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(staffId)
+          && isValidStaff(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'phone', 'emergencyContact', 'address', 'role',
+            'joiningDate', 'kycId', 'licenseExpiry', 'monthlySalary',
+            'allowedPaidLeaves', 'bankUpi', 'status', 'updatedAt'
+          ]);
+        allow delete: if isValidId(ownerId) && isValidId(staffId) && isAdmin();
+      }
+
+      match /expenses/{expenseId} {
+        allow get: if isValidId(ownerId) && isValidId(expenseId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(expenseId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidExpense(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(expenseId)
+          && isValidExpense(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'vehicleId', 'monthKey', 'date', 'category', 'amount', 'note', 'updatedAt'
+          ]);
+        allow delete: if isValidId(ownerId) && isValidId(expenseId) && isSchoolOwnerViaParent(ownerId);
+      }
+
+      match /attendance/{attendanceId} {
+        allow get: if isValidId(ownerId) && isValidId(attendanceId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(attendanceId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidAttendance(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(attendanceId)
+          && isValidAttendance(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['days', 'updatedAt']);
+        allow delete: if isValidId(ownerId) && isValidId(attendanceId) && isAdmin();
+      }
+
+      match /advances/{advanceId} {
+        allow get: if isValidId(ownerId) && isValidId(advanceId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(advanceId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidAdvance(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(advanceId)
+          && isValidAdvance(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['staffId', 'monthKey', 'date', 'amount', 'note', 'updatedAt']);
+        allow delete: if isValidId(ownerId) && isValidId(advanceId) && isSchoolOwnerViaParent(ownerId);
+      }
+
+      match /teacherRoutines/{staffId} {
+        allow get: if isValidId(ownerId) && isValidId(staffId) && isOwner(ownerId);
+        allow list: if isOwner(ownerId) && resource.data.ownerId == ownerId;
+        allow create: if isValidId(ownerId) && isValidId(staffId)
+          && isSchoolOwnerViaParent(ownerId)
+          && isValidTeacherRoutine(incoming(), ownerId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(ownerId) && isValidId(staffId)
+          && isValidTeacherRoutine(incoming(), ownerId)
+          && isSchoolOwnerViaParent(ownerId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'classTeacherOf', 'subjects', 'qualification', 'roomNumber', 'schedule', 'updatedAt'
+          ]);
+        allow delete: if isValidId(ownerId) && isValidId(staffId) && isAdmin();
+      }
+    }
+  }
+}
