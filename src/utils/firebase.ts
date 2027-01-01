@@ -9,6 +9,10 @@ const storageBucket = (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET ?? '').trim(
 const messagingSenderId = (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID ?? '').trim();
 const appId = (import.meta.env.VITE_FIREBASE_APP_ID ?? '').trim();
 const rawDatabaseId = (import.meta.env.VITE_FIREBASE_DATABASE_ID ?? '').trim();
+const namedDatabaseId =
+  rawDatabaseId && rawDatabaseId !== 'default' && rawDatabaseId !== '(default)'
+    ? rawDatabaseId
+    : '';
 
 const requiredEnvEntries: Array<[string, string]> = [
   ['VITE_FIREBASE_API_KEY', apiKey],
@@ -26,7 +30,7 @@ export const missingFirebaseEnvVars: string[] = requiredEnvEntries
 export const isFirebaseConfigured = Boolean(apiKey && projectId && appId);
 
 export const firebaseProjectId = projectId;
-export const firebaseDatabaseId = rawDatabaseId || '(default)';
+export const firebaseDatabaseId = namedDatabaseId || '(default)';
 
 let firebaseApp: FirebaseApp | null = null;
 let firebaseDb: Firestore | null = null;
@@ -44,8 +48,8 @@ if (isFirebaseConfigured) {
   };
 
   firebaseApp = getApps().length > 0 ? getApps()[0] : initializeApp(config);
-  firebaseDb = rawDatabaseId
-    ? getFirestore(firebaseApp, rawDatabaseId)
+  firebaseDb = namedDatabaseId
+    ? getFirestore(firebaseApp, namedDatabaseId)
     : getFirestore(firebaseApp);
   firebaseAuth = getAuth(firebaseApp);
   firebaseGoogleProvider = new GoogleAuthProvider();

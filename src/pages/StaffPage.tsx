@@ -222,10 +222,14 @@ export function StaffPage() {
   const totalAdvancesMonth = payrollSummaries.reduce((sum, p) => sum + p.totalAdvances, 0);
 
   const handleStaffImport = async (file: File) => {
+    if (!user) {
+      showToast('Please sign in first to import staff.', 'error');
+      return;
+    }
     try {
-      const parsed = await parseStaffExcel(file, user?.uid || 'local_demo');
+      const parsed = await parseStaffExcel(file, user.uid);
       if (parsed.length === 0) {
-        showToast('No valid staff rows found. Check sample format.', 'error');
+        showToast('No valid staff rows found. Check template columns.', 'error');
         return;
       }
       await bulkAddStaff(parsed);

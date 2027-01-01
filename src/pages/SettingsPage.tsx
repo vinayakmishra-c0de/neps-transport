@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, Database, Download, LogOut, RotateCcw, UploadCloud } from 'lucide-react';
+import { AlertCircle, Cloud, Download, LogOut, RotateCcw } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
   exportRoutesExcel,
@@ -12,7 +12,6 @@ import {
   exportTransportFullExcel,
   exportVehiclesExcel,
 } from '../utils/excel';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { VALIDATION_LIMITS, VALIDATION_PATTERNS } from '../utils/validation';
 
 const inputClass =
@@ -23,14 +22,12 @@ export function SettingsPage() {
   const {
     school,
     updateSchoolProfile,
-    storageMode,
     user,
     cloudLoading,
+    cloudError,
     cloudHasData,
-    signInWithGoogle,
+    retryLoadWorkspace,
     signOutUser,
-    syncLocalDataToCloud,
-    resetDemoData,
     vehicles,
     routes,
     students,
@@ -46,7 +43,6 @@ export function SettingsPage() {
   const [address, setAddress] = useState(school.address);
   const [phone, setPhone] = useState(school.phone);
   const [academicYear, setAcademicYear] = useState(school.academicYear);
-  const [confirmReset, setConfirmReset] = useState(false);
   const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -90,7 +86,7 @@ export function SettingsPage() {
       <div>
         <h1 className="font-display text-2xl font-bold tracking-tight text-[#18181B]">Settings &amp; Storage</h1>
         <p className="text-sm text-zinc-500 mt-1">
-          School details for printed driver sheets and salary slips, plus Firebase Firestore cloud sync
+          School details for printed driver sheets and salary slips, plus live Firebase Firestore status
         </p>
       </div>
 
@@ -98,7 +94,9 @@ export function SettingsPage() {
       <section className="bg-white border border-zinc-200 rounded-xl p-6">
         <h2 className="font-display text-base font-bold text-[#18181B]">School Profile</h2>
         <p className="text-xs text-zinc-500 mt-0.5 mb-4">
-          Displayed on printable driver route sheets and staff salary slips.
+          {cloudHasData
+            ? 'Displayed on printable driver route sheets and staff salary slips.'
+            : 'Complete and save this profile first to initialize your Firebase school workspace.'}
         </p>
 
         <form onSubmit={handleSaveSchool} className="space-y-4">
@@ -110,19 +108,43 @@ export function SettingsPage() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="sm:col-span-2">
               <label className={labelClass}>School Name *</label>
-              <input type="text" value={name} onChange={(e) => setName(e.target.value)} className={inputClass} />
+              <input
+                type="text"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Enter school name"
+                className={inputClass}
+              />
             </div>
             <div className="sm:col-span-2">
               <label className={labelClass}>Address</label>
-              <input type="text" value={address} onChange={(e) => setAddress(e.target.value)} className={inputClass} />
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => setAddress(e.target.value)}
+                placeholder="Enter school address"
+                className={inputClass}
+              />
             </div>
             <div>
               <label className={labelClass}>Office Phone *</label>
-              <input type="text" value={phone} onChange={(e) => setPhone(e.target.value)} className={`${inputClass} font-mono`} />
+              <input
+                type="text"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                placeholder="Enter office phone"
+                className={`${inputClass} font-mono`}
+              />
             </div>
             <div>
               <label className={labelClass}>Academic Year *</label>
-              <input type="text" value={academicYear} onChange={(e) => setAcademicYear(e.target.value)} className={`${inputClass} font-mono`} />
+              <input
+                type="text"
+                value={academicYear}
+                onChange={(e) => setAcademicYear(e.target.value)}
+                placeholder="2026–2027"
+                className={`${inputClass} font-mono`}
+              />
             </div>
           </div>
           <div className="flex justify-end pt-2">
@@ -137,72 +159,64 @@ export function SettingsPage() {
         </form>
       </section>
 
-      {/* Firebase Firestore Cloud Sync */}
+      {/* Firebase Firestore Status */}
       <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
             <h2 className="font-display text-base font-bold text-[#18181B] flex items-center gap-2">
-              {storageMode === 'firebase' ? (
-                <Cloud className="w-4 h-4 text-[#16A34A]" />
+              {cloudError ? (
+                <AlertCircle className="w-4 h-4 text-[#DC2626]" />
               ) : (
-                <Database className="w-4 h-4 text-zinc-500" />
+                <Cloud className="w-4 h-4 text-[#16A34A]" />
               )}
-              Data Storage Mode: {storageMode === 'firebase' ? 'Firebase Firestore (Synced)' : 'Local Storage Demo Mode'}
+              Data Storage: Firebase Firestore{' '}
+              {cloudLoading ? '(Loading...)' : cloudError ? '(Connection Error)' : '(Live)'}
             </h2>
             <p className="text-xs text-zinc-500 mt-1 max-w-xl">
-              {storageMode === 'firebase'
-                ? 'All changes are saved securely to your private Firebase Firestore school workspace.'
-                : 'Currently running immediately out of the box with browser LocalStorage. Sign in with Google to sync and persist your records across devices in Firebase Firestore.'}
+              {cloudError
+                ? cloudError
+                : cloudHasData
+                  ? 'All records are loaded from and saved directly to your live Firebase Firestore workspace.'
+                  : 'Connected to Firebase Firestore. No school profile record exists yet — save your School Profile above to start adding records.'}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-zinc-100">
-          {!user ? (
+          {user && (
+            <div className="text-xs text-zinc-600 mr-2">
+              Signed in as <span className="font-semibold text-[#18181B]">{user.email}</span>
+            </div>
+          )}
+          {cloudError && (
             <button
               type="button"
-              onClick={signInWithGoogle}
-              disabled={cloudLoading}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-white bg-[#18181B] rounded-lg hover:bg-[#27272A] disabled:opacity-50 cursor-pointer"
+              onClick={() => void retryLoadWorkspace()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer"
             >
-              <Cloud className="w-4 h-4 text-[#FDEE00]" />
-              Sign In with Google for Cloud Sync
+              <RotateCcw className="w-4 h-4" />
+              Retry Connection
             </button>
-          ) : (
-            <>
-              <div className="text-xs text-zinc-600 mr-2">
-                Signed in as <span className="font-semibold text-[#18181B]">{user.email}</span>
-              </div>
-              {!cloudHasData && (
-                <button
-                  type="button"
-                  onClick={syncLocalDataToCloud}
-                  disabled={cloudLoading}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] disabled:opacity-50 cursor-pointer"
-                >
-                  <UploadCloud className="w-4 h-4 text-[#18181B]" />
-                  {cloudLoading ? 'Syncing...' : 'Upload Current Records to Firestore'}
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={signOutUser}
-                className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-[#FEFCE8] cursor-pointer"
-              >
-                <LogOut className="w-4 h-4" />
-                Sign Out
-              </button>
-            </>
+          )}
+          {user && (
+            <button
+              type="button"
+              onClick={() => void signOutUser()}
+              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-[#18181B] bg-white border border-zinc-300 rounded-lg hover:bg-[#FEFCE8] cursor-pointer"
+            >
+              <LogOut className="w-4 h-4" />
+              Sign Out
+            </button>
           )}
         </div>
       </section>
 
-      {/* Bulk Exports & Demo Reset */}
+      {/* Bulk Exports */}
       <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-4">
         <div>
-          <h2 className="font-display text-base font-bold text-[#18181B]">Data Exports &amp; Sample Reset</h2>
+          <h2 className="font-display text-base font-bold text-[#18181B]">Data Exports</h2>
           <p className="text-xs text-zinc-500 mt-0.5">
-            Download individual datasets or full backup workbooks anytime for offline records or audits.
+            Download individual datasets or full backup workbooks anytime from your live Firebase records.
           </p>
         </div>
 
@@ -305,6 +319,9 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => {
+                if (vehicles.length === 0 && routes.length === 0 && students.length === 0) {
+                  return showToast('No transport records available to export.', 'info');
+                }
                 const ok = exportTransportFullExcel(vehicles, routes, students, staff);
                 showToast(ok ? 'Exported full transport backup.' : 'Export failed.', ok ? 'success' : 'error');
               }}
@@ -316,6 +333,9 @@ export function SettingsPage() {
             <button
               type="button"
               onClick={() => {
+                if (staff.length === 0) {
+                  return showToast('No staff records available to export.', 'info');
+                }
                 const ok = exportStaffPayrollExcel(staff, selectedMonthKey, attendance, advances);
                 showToast(ok ? 'Exported full staff & payroll backup.' : 'Export failed.', ok ? 'success' : 'error');
               }}
@@ -324,28 +344,9 @@ export function SettingsPage() {
               <Download className="w-4 h-4 text-[#FDEE00]" />
               Full Staff &amp; Payroll Backup (.xlsx)
             </button>
-            {storageMode === 'local' && (
-              <button
-                type="button"
-                onClick={() => setConfirmReset(true)}
-                className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-[#DC2626] bg-red-50 border border-red-200 rounded-lg hover:bg-red-100 cursor-pointer"
-              >
-                <RotateCcw className="w-4 h-4" />
-                Reset Sample Data
-              </button>
-            )}
           </div>
         </div>
       </section>
-
-      <ConfirmDialog
-        open={confirmReset}
-        onClose={() => setConfirmReset(false)}
-        title="Reset Sample Data"
-        description="Restore the default 3 vehicles, 15 students, and 10 staff members (including 4 teachers with routines) in local mode? Unsynced local edits will be replaced."
-        confirmLabel="Reset Data"
-        onConfirm={resetDemoData}
-      />
     </div>
   );
 }

@@ -174,7 +174,7 @@ export interface TeacherRoutine {
   schedule: Partial<Record<WeekDay, Record<string, PeriodSlot>>>; // day -> period '1'..'8' -> slot
 }
 
-export type StorageMode = 'local' | 'firebase';
+export type StorageMode = 'firebase';
 
 export interface SearchResultItem {
   type: 'vehicle' | 'staff' | 'student';

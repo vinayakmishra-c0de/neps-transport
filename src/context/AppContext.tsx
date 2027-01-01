@@ -18,7 +18,6 @@ import {
   Vehicle,
   VehicleExpense,
 } from '../utils/types';
-import { buildSeedDataset } from '../utils/seedData';
 import { computeExpiryAlerts, generateId, getDaysInMonth, getMonthKey, getTodayIso } from '../utils/formatters';
 import {
   getFirebaseAuth,
@@ -31,52 +30,16 @@ import {
   deleteEntityDoc,
   fetchSchoolWorkspace,
   saveEntityDoc,
-  uploadFullWorkspaceBatch,
   upsertSchoolProfile,
 } from '../utils/firestoreRepo';
 
-const STORAGE_KEY = 'campusfleet_school_data_v1';
-
-interface LocalSnapshot {
-  school: SchoolProfile;
-  vehicles: Vehicle[];
-  routes: TransportRoute[];
-  students: Student[];
-  staff: StaffMember[];
-  teacherRoutines?: TeacherRoutine[];
-  expenses: VehicleExpense[];
-  attendance: AttendanceRecord[];
-  advances: StaffAdvance[];
-}
-
-function loadLocalSnapshot(): LocalSnapshot & { teacherRoutines: TeacherRoutine[] } {
-  const seed = buildSeedDataset('local_demo');
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as LocalSnapshot;
-      if (parsed?.school && Array.isArray(parsed.vehicles) && Array.isArray(parsed.staff)) {
-        const hasAnyTeacher = parsed.staff.some((s) => s.role === 'Teacher');
-        const hasRoutines = Array.isArray(parsed.teacherRoutines) && parsed.teacherRoutines.length > 0;
-        if (!hasAnyTeacher && !hasRoutines) {
-          const seedTeachers = seed.staff.filter((s) => s.role === 'Teacher');
-          return {
-            ...parsed,
-            staff: [...parsed.staff, ...seedTeachers],
-            teacherRoutines: seed.teacherRoutines,
-          };
-        }
-        return {
-          ...parsed,
-          teacherRoutines: Array.isArray(parsed.teacherRoutines) ? parsed.teacherRoutines : [],
-        };
-      }
-    }
-  } catch {
-    // Fallback to seed dataset below
-  }
-  return seed;
-}
+const EMPTY_SCHOOL: SchoolProfile = {
+  ownerId: '',
+  name: '',
+  address: '',
+  phone: '',
+  academicYear: '',
+};
 
 interface ToastMessage {
   id: number;
@@ -108,18 +71,18 @@ interface AppContextValue {
   authReady: boolean;
   user: User | null;
   cloudLoading: boolean;
+  cloudError: string | null;
   cloudHasData: boolean;
+  retryLoadWorkspace: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
   signOutUser: () => Promise<void>;
-  syncLocalDataToCloud: () => Promise<void>;
-  resetDemoData: () => void;
 
   // Toast notifications
   toast: ToastMessage | null;
   showToast: (text: string, tone?: 'success' | 'error' | 'info') => void;
   dismissToast: () => void;
 
-  // Data
+  // Data (strictly from live Firebase Firestore)
   school: SchoolProfile;
   vehicles: Vehicle[];
   routes: TransportRoute[];
@@ -170,8 +133,6 @@ interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 export function AppProvider({ children }: { children: React.ReactNode }) {
-  const initialLocal = useMemo(() => loadLocalSnapshot(), []);
-
   const [activePage, setActivePage] = useState<AppPage>('dashboard');
   const [transportTab, setTransportTab] = useState<TransportTab>('vehicles');
   const [staffTab, setStaffTab] = useState<StaffTab>('directory');
@@ -182,21 +143,22 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const [pendingEdit, setPendingEdit] = useState<PendingEditTarget>(null);
 
-  const [storageMode, setStorageMode] = useState<StorageMode>('local');
+  const storageMode: StorageMode = 'firebase';
   const [authReady, setAuthReady] = useState(false);
   const [user, setUser] = useState<User | null>(null);
-  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudLoading, setCloudLoading] = useState(true);
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const [cloudHasData, setCloudHasData] = useState(false);
 
-  const [school, setSchool] = useState<SchoolProfile>(initialLocal.school);
-  const [vehicles, setVehicles] = useState<Vehicle[]>(initialLocal.vehicles);
-  const [routes, setRoutes] = useState<TransportRoute[]>(initialLocal.routes);
-  const [students, setStudents] = useState<Student[]>(initialLocal.students);
-  const [staff, setStaff] = useState<StaffMember[]>(initialLocal.staff);
-  const [teacherRoutines, setTeacherRoutines] = useState<TeacherRoutine[]>(initialLocal.teacherRoutines);
-  const [expenses, setExpenses] = useState<VehicleExpense[]>(initialLocal.expenses);
-  const [attendance, setAttendance] = useState<AttendanceRecord[]>(initialLocal.attendance);
-  const [advances, setAdvances] = useState<StaffAdvance[]>(initialLocal.advances);
+  const [school, setSchool] = useState<SchoolProfile>(EMPTY_SCHOOL);
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [routes, setRoutes] = useState<TransportRoute[]>([]);
+  const [students, setStudents] = useState<Student[]>([]);
+  const [staff, setStaff] = useState<StaffMember[]>([]);
+  const [teacherRoutines, setTeacherRoutines] = useState<TeacherRoutine[]>([]);
+  const [expenses, setExpenses] = useState<VehicleExpense[]>([]);
+  const [attendance, setAttendance] = useState<AttendanceRecord[]>([]);
+  const [advances, setAdvances] = useState<StaffAdvance[]>([]);
 
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
@@ -211,32 +173,62 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const dismissToast = useCallback(() => setToast(null), []);
 
-  // Persist to localStorage whenever in local mode
-  useEffect(() => {
-    if (storageMode !== 'local') return;
-    try {
-      const snapshot: LocalSnapshot = {
-        school,
-        vehicles,
-        routes,
-        students,
-        staff,
-        teacherRoutines,
-        expenses,
-        attendance,
-        advances,
-      };
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshot));
-    } catch {
-      // Ignore quota errors on private browsing
-    }
-  }, [storageMode, school, vehicles, routes, students, staff, teacherRoutines, expenses, attendance, advances]);
+  const clearWorkspaceState = useCallback(() => {
+    setSchool(EMPTY_SCHOOL);
+    setVehicles([]);
+    setRoutes([]);
+    setStudents([]);
+    setStaff([]);
+    setTeacherRoutines([]);
+    setExpenses([]);
+    setAttendance([]);
+    setAdvances([]);
+    setCloudHasData(false);
+  }, []);
 
-  // Listen directly to Firebase Auth state and load workspace for the signed-in user
+  const loadWorkspaceForUser = useCallback(
+    async (uid: string) => {
+      setCloudLoading(true);
+      setCloudError(null);
+      try {
+        const workspace = await fetchSchoolWorkspace(uid);
+        if (workspace) {
+          setSchool(workspace.school);
+          setVehicles(workspace.vehicles);
+          setRoutes(workspace.routes);
+          setStudents(workspace.students);
+          setStaff(workspace.staff);
+          setTeacherRoutines(workspace.teacherRoutines);
+          setExpenses(workspace.expenses);
+          setAttendance(workspace.attendance);
+          setAdvances(workspace.advances);
+          setCloudHasData(true);
+        } else {
+          clearWorkspaceState();
+        }
+      } catch (err) {
+        clearWorkspaceState();
+        const message = formatErrorMessage(
+          err,
+          'Could not load records from Firebase Firestore. Please check your connection and permissions.',
+        );
+        setCloudError(message);
+        showToast(message, 'error');
+        console.error(err);
+      } finally {
+        setCloudLoading(false);
+      }
+    },
+    [clearWorkspaceState, showToast],
+  );
+
+  // Listen directly to Firebase Auth state and load live Firestore workspace
   useEffect(() => {
     if (!isFirebaseReady()) {
       setAuthReady(true);
-      setStorageMode('local');
+      setCloudLoading(false);
+      setCloudError('Firebase is not configured. Add the VITE_FIREBASE_* environment variables.');
+      clearWorkspaceState();
       return;
     }
 
@@ -248,49 +240,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUser(nextUser);
         setAuthReady(true);
         if (!nextUser) {
-          setStorageMode('local');
-          setCloudHasData(false);
+          clearWorkspaceState();
+          setCloudLoading(false);
+          setCloudError(null);
           return;
         }
-        setCloudLoading(true);
-        try {
-          const workspace = await fetchSchoolWorkspace(nextUser.uid);
-          if (workspace) {
-            setSchool(workspace.school);
-            setVehicles(workspace.vehicles);
-            setRoutes(workspace.routes);
-            setStudents(workspace.students);
-            setStaff(workspace.staff);
-            setTeacherRoutines(workspace.teacherRoutines);
-            setExpenses(workspace.expenses);
-            setAttendance(workspace.attendance);
-            setAdvances(workspace.advances);
-            setStorageMode('firebase');
-            setCloudHasData(true);
-          } else {
-            setCloudHasData(false);
-            setStorageMode('local');
-          }
-        } catch (err) {
-          showToast(
-            formatErrorMessage(err, 'Could not load cloud workspace; staying in local mode.'),
-            'error',
-          );
-          console.error(err);
-        } finally {
-          setCloudLoading(false);
-        }
+        await loadWorkspaceForUser(nextUser.uid);
       },
       (err) => {
         setAuthReady(true);
-        showToast(formatErrorMessage(err, 'Authentication state error.'), 'error');
+        setCloudLoading(false);
+        const message = formatErrorMessage(err, 'Authentication state error.');
+        setCloudError(message);
+        showToast(message, 'error');
       },
     );
 
     return unsub;
-  }, [showToast]);
+  }, [clearWorkspaceState, loadWorkspaceForUser, showToast]);
 
-  const ownerId = storageMode === 'firebase' && user ? user.uid : 'local_demo';
+  const retryLoadWorkspace = useCallback(async () => {
+    if (!user) return;
+    await loadWorkspaceForUser(user.uid);
+  }, [user, loadWorkspaceForUser]);
+
+  const ownerId = user?.uid ?? '';
+
+  const ensureCanWriteSubcollection = useCallback((): boolean => {
+    if (!user) {
+      showToast('Please sign in to save records to Firebase.', 'error');
+      return false;
+    }
+    if (!cloudHasData) {
+      showToast('Save your School Profile in Settings first to initialize your cloud workspace.', 'error');
+      return false;
+    }
+    return true;
+  }, [user, cloudHasData, showToast]);
 
   const signInWithGoogle = useCallback(async () => {
     try {
@@ -310,82 +296,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (isFirebaseReady()) {
         await signOut(getFirebaseAuth());
       }
-      const local = loadLocalSnapshot();
-      setSchool(local.school);
-      setVehicles(local.vehicles);
-      setRoutes(local.routes);
-      setStudents(local.students);
-      setStaff(local.staff);
-      setTeacherRoutines(local.teacherRoutines);
-      setExpenses(local.expenses);
-      setAttendance(local.attendance);
-      setAdvances(local.advances);
-      setStorageMode('local');
-      setCloudHasData(false);
+      clearWorkspaceState();
+      setCloudError(null);
       showToast('Signed out successfully.', 'info');
     } catch (err) {
       console.error(err);
       showToast(formatErrorMessage(err, 'Could not sign out.'), 'error');
     }
-  }, [showToast]);
+  }, [clearWorkspaceState, showToast]);
 
-  const syncLocalDataToCloud = useCallback(async () => {
-    if (!user) {
-      showToast('Please sign in with Google first.', 'error');
-      return;
-    }
-    setCloudLoading(true);
-    try {
-      const uid = user.uid;
-      const reowned = {
-        school: { ...school, ownerId: uid },
-        vehicles: vehicles.map((v) => ({ ...v, ownerId: uid })),
-        routes: routes.map((r) => ({ ...r, ownerId: uid })),
-        students: students.map((s) => ({ ...s, ownerId: uid })),
-        staff: staff.map((st) => ({ ...st, ownerId: uid })),
-        teacherRoutines: teacherRoutines.map((tr) => ({ ...tr, ownerId: uid })),
-        expenses: expenses.map((e) => ({ ...e, ownerId: uid })),
-        attendance: attendance.map((a) => ({ ...a, ownerId: uid })),
-        advances: advances.map((ad) => ({ ...ad, ownerId: uid })),
-      };
-      await uploadFullWorkspaceBatch(uid, reowned);
-      setSchool(reowned.school);
-      setVehicles(reowned.vehicles);
-      setRoutes(reowned.routes);
-      setStudents(reowned.students);
-      setStaff(reowned.staff);
-      setTeacherRoutines(reowned.teacherRoutines);
-      setExpenses(reowned.expenses);
-      setAttendance(reowned.attendance);
-      setAdvances(reowned.advances);
-      setStorageMode('firebase');
-      setCloudHasData(true);
-      showToast('School records synced to Firebase Firestore.');
-    } catch (err) {
-      console.error(err);
-      showToast(formatErrorMessage(err, 'Failed to sync records to Firestore.'), 'error');
-    } finally {
-      setCloudLoading(false);
-    }
-  }, [user, school, vehicles, routes, students, staff, teacherRoutines, expenses, attendance, advances, showToast]);
-
-  const resetDemoData = useCallback(() => {
-    const fresh = buildSeedDataset('local_demo');
-    setSchool(fresh.school);
-    setVehicles(fresh.vehicles);
-    setRoutes(fresh.routes);
-    setStudents(fresh.students);
-    setStaff(fresh.staff);
-    setTeacherRoutines(fresh.teacherRoutines);
-    setExpenses(fresh.expenses);
-    setAttendance(fresh.attendance);
-    setAdvances(fresh.advances);
-    setStorageMode('local');
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-    showToast('Sample Indian school records restored.', 'info');
-  }, [showToast]);
-
-  // --- Mutations ---
+  // --- Live Firestore Mutations ---
   const formatMutationError = useCallback((fallback: string, err: unknown) => {
     console.error(fallback, err);
     const detail = formatErrorMessage(err, '');
@@ -397,15 +317,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const updateSchoolProfile = useCallback(
     async (patch: Omit<SchoolProfile, 'ownerId'>): Promise<boolean> => {
+      if (!user) {
+        showToast('Please sign in first.', 'error');
+        return false;
+      }
       const prev = school;
-      const updated: SchoolProfile = { ...patch, ownerId };
+      const updated: SchoolProfile = { ...patch, ownerId: user.uid };
       setSchool(updated);
       try {
-        if (storageMode === 'firebase' && user) {
-          await upsertSchoolProfile(user.uid, updated, !cloudHasData);
-          setCloudHasData(true);
-        }
-        showToast('School profile updated.');
+        await upsertSchoolProfile(user.uid, updated, !cloudHasData);
+        setCloudHasData(true);
+        setCloudError(null);
+        showToast('School profile saved to Firestore.');
         return true;
       } catch (err) {
         setSchool(prev);
@@ -413,21 +336,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [school, ownerId, storageMode, user, cloudHasData, showToast, formatMutationError]
+    [school, user, cloudHasData, showToast, formatMutationError],
   );
 
   const saveVehicle = useCallback(
     async (v: Omit<Vehicle, 'id' | 'ownerId'>, existingId?: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = vehicles;
       const isCreate = !existingId;
-      const item: Vehicle = { ...v, id: existingId || generateId('veh'), ownerId };
+      const item: Vehicle = { ...v, id: existingId || generateId('veh'), ownerId: user.uid };
       setVehicles((curr) =>
-        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x))
+        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x)),
       );
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'vehicles', item, isCreate);
-        }
+        await saveEntityDoc(user.uid, 'vehicles', item, isCreate);
         showToast(isCreate ? 'Vehicle added to fleet.' : 'Vehicle updated.');
         return true;
       } catch (err) {
@@ -436,19 +358,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [vehicles, ownerId, storageMode, user, showToast, formatMutationError]
+    [vehicles, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const bulkAddVehicles = useCallback(
     async (items: Array<Omit<Vehicle, 'id'>>): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = vehicles;
-      const created: Vehicle[] = items.map((v) => ({ ...v, id: generateId('veh'), ownerId }));
+      const created: Vehicle[] = items.map((v) => ({ ...v, id: generateId('veh'), ownerId: user.uid }));
       setVehicles((curr) => [...curr, ...created]);
       try {
-        if (storageMode === 'firebase' && user) {
-          for (const item of created) {
-            await saveEntityDoc(user.uid, 'vehicles', item, true);
-          }
+        for (const item of created) {
+          await saveEntityDoc(user.uid, 'vehicles', item, true);
         }
         showToast(`Imported ${created.length} vehicle${created.length === 1 ? '' : 's'}.`);
         return true;
@@ -458,20 +379,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [vehicles, ownerId, storageMode, user, showToast, formatMutationError]
+    [vehicles, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const setVehicleStatus = useCallback(
     async (id: string, status: 'Active' | 'Archived'): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const target = vehicles.find((x) => x.id === id);
       if (!target) return false;
       const prev = vehicles;
       const updated: Vehicle = { ...target, status };
       setVehicles((curr) => curr.map((x) => (x.id === id ? updated : x)));
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'vehicles', updated, false);
-        }
+        await saveEntityDoc(user.uid, 'vehicles', updated, false);
         showToast(status === 'Archived' ? 'Vehicle moved to Archived.' : 'Vehicle restored.');
         return true;
       } catch (err) {
@@ -480,11 +400,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [vehicles, storageMode, user, showToast, formatMutationError]
+    [vehicles, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const deleteVehicle = useCallback(
     async (id: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const target = vehicles.find((x) => x.id === id);
       if (!target) return false;
       const prevVehicles = vehicles;
@@ -496,16 +417,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setVehicles((curr) => curr.filter((x) => x.id !== id));
       if (affectedStudents.length > 0) {
         setStudents((curr) =>
-          curr.map((st) => (st.vehicleId === id ? { ...st, vehicleId: '', routeId: '' } : st))
+          curr.map((st) => (st.vehicleId === id ? { ...st, vehicleId: '', routeId: '' } : st)),
         );
       }
 
       try {
-        if (storageMode === 'firebase' && user) {
-          await deleteEntityDoc(user.uid, 'vehicles', id);
-          for (const st of affectedStudents) {
-            await saveEntityDoc(user.uid, 'students', st, false);
-          }
+        await deleteEntityDoc(user.uid, 'vehicles', id);
+        for (const st of affectedStudents) {
+          await saveEntityDoc(user.uid, 'students', st, false);
         }
         const suffix =
           affectedStudents.length > 0
@@ -520,21 +439,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [vehicles, students, storageMode, user, showToast, formatMutationError]
+    [vehicles, students, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const saveRoute = useCallback(
     async (r: Omit<TransportRoute, 'id' | 'ownerId'>, existingId?: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = routes;
       const isCreate = !existingId;
-      const item: TransportRoute = { ...r, id: existingId || generateId('rt'), ownerId };
+      const item: TransportRoute = { ...r, id: existingId || generateId('rt'), ownerId: user.uid };
       setRoutes((curr) =>
-        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x))
+        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x)),
       );
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'routes', item, isCreate);
-        }
+        await saveEntityDoc(user.uid, 'routes', item, isCreate);
         showToast(isCreate ? 'Route created.' : 'Route & stops updated.');
         return true;
       } catch (err) {
@@ -543,20 +461,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [routes, ownerId, storageMode, user, showToast, formatMutationError]
+    [routes, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const setRouteStatus = useCallback(
     async (id: string, status: 'Active' | 'Archived'): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const target = routes.find((x) => x.id === id);
       if (!target) return false;
       const prev = routes;
       const updated: TransportRoute = { ...target, status };
       setRoutes((curr) => curr.map((x) => (x.id === id ? updated : x)));
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'routes', updated, false);
-        }
+        await saveEntityDoc(user.uid, 'routes', updated, false);
         showToast(status === 'Archived' ? 'Route moved to Archived.' : 'Route restored.');
         return true;
       } catch (err) {
@@ -565,21 +482,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [routes, storageMode, user, showToast, formatMutationError]
+    [routes, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const saveStudent = useCallback(
     async (s: Omit<Student, 'id' | 'ownerId'>, existingId?: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = students;
       const isCreate = !existingId;
-      const item: Student = { ...s, id: existingId || generateId('stu'), ownerId };
+      const item: Student = { ...s, id: existingId || generateId('stu'), ownerId: user.uid };
       setStudents((curr) =>
-        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x))
+        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x)),
       );
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'students', item, isCreate);
-        }
+        await saveEntityDoc(user.uid, 'students', item, isCreate);
         showToast(isCreate ? 'Student mapped to transport.' : 'Student record updated.');
         return true;
       } catch (err) {
@@ -588,19 +504,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [students, ownerId, storageMode, user, showToast, formatMutationError]
+    [students, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const bulkAddStudents = useCallback(
     async (items: Array<Omit<Student, 'id'>>): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = students;
-      const created: Student[] = items.map((s) => ({ ...s, id: generateId('stu'), ownerId }));
+      const created: Student[] = items.map((s) => ({ ...s, id: generateId('stu'), ownerId: user.uid }));
       setStudents((curr) => [...curr, ...created]);
       try {
-        if (storageMode === 'firebase' && user) {
-          for (const item of created) {
-            await saveEntityDoc(user.uid, 'students', item, true);
-          }
+        for (const item of created) {
+          await saveEntityDoc(user.uid, 'students', item, true);
         }
         showToast(`Imported ${created.length} student${created.length === 1 ? '' : 's'}.`);
         return true;
@@ -610,11 +525,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [students, ownerId, storageMode, user, showToast, formatMutationError]
+    [students, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const toggleStudentFeeStatus = useCallback(
     async (id: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const target = students.find((x) => x.id === id);
       if (!target) return false;
       const prev = students;
@@ -622,9 +538,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const updated: Student = { ...target, feeStatus: nextStatus };
       setStudents((curr) => curr.map((x) => (x.id === id ? updated : x)));
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'students', updated, false);
-        }
+        await saveEntityDoc(user.uid, 'students', updated, false);
         showToast(`${target.name} marked as ${nextStatus}.`);
         return true;
       } catch (err) {
@@ -633,20 +547,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [students, storageMode, user, showToast, formatMutationError]
+    [students, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const setStudentStatus = useCallback(
     async (id: string, status: 'Active' | 'Archived'): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const target = students.find((x) => x.id === id);
       if (!target) return false;
       const prev = students;
       const updated: Student = { ...target, status };
       setStudents((curr) => curr.map((x) => (x.id === id ? updated : x)));
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'students', updated, false);
-        }
+        await saveEntityDoc(user.uid, 'students', updated, false);
         showToast(status === 'Archived' ? 'Student archived.' : 'Student restored.');
         return true;
       } catch (err) {
@@ -655,21 +568,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [students, storageMode, user, showToast, formatMutationError]
+    [students, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const saveStaff = useCallback(
     async (s: Omit<StaffMember, 'id' | 'ownerId'>, existingId?: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = staff;
       const isCreate = !existingId;
-      const item: StaffMember = { ...s, id: existingId || generateId('stf'), ownerId };
+      const item: StaffMember = { ...s, id: existingId || generateId('stf'), ownerId: user.uid };
       setStaff((curr) =>
-        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x))
+        isCreate ? [...curr, item] : curr.map((x) => (x.id === item.id ? item : x)),
       );
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'staff', item, isCreate);
-        }
+        await saveEntityDoc(user.uid, 'staff', item, isCreate);
         showToast(isCreate ? 'Staff member added.' : 'Staff profile updated.');
         return true;
       } catch (err) {
@@ -678,19 +590,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [staff, ownerId, storageMode, user, showToast, formatMutationError]
+    [staff, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const bulkAddStaff = useCallback(
     async (items: Array<Omit<StaffMember, 'id'>>): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = staff;
-      const created: StaffMember[] = items.map((s) => ({ ...s, id: generateId('stf'), ownerId }));
+      const created: StaffMember[] = items.map((s) => ({ ...s, id: generateId('stf'), ownerId: user.uid }));
       setStaff((curr) => [...curr, ...created]);
       try {
-        if (storageMode === 'firebase' && user) {
-          for (const item of created) {
-            await saveEntityDoc(user.uid, 'staff', item, true);
-          }
+        for (const item of created) {
+          await saveEntityDoc(user.uid, 'staff', item, true);
         }
         showToast(`Imported ${created.length} staff member${created.length === 1 ? '' : 's'}.`);
         return true;
@@ -700,20 +611,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [staff, ownerId, storageMode, user, showToast, formatMutationError]
+    [staff, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const setStaffStatus = useCallback(
     async (id: string, status: 'Active' | 'Archived'): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const target = staff.find((x) => x.id === id);
       if (!target) return false;
       const prev = staff;
       const updated: StaffMember = { ...target, status };
       setStaff((curr) => curr.map((x) => (x.id === id ? updated : x)));
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'staff', updated, false);
-        }
+        await saveEntityDoc(user.uid, 'staff', updated, false);
         showToast(status === 'Archived' ? 'Staff member archived.' : 'Staff member restored.');
         return true;
       } catch (err) {
@@ -722,21 +632,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [staff, storageMode, user, showToast, formatMutationError]
+    [staff, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const saveTeacherRoutine = useCallback(
     async (routine: Omit<TeacherRoutine, 'id' | 'ownerId'>): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = teacherRoutines;
       const exists = teacherRoutines.some((tr) => tr.id === routine.staffId || tr.staffId === routine.staffId);
-      const item: TeacherRoutine = { ...routine, id: routine.staffId, ownerId };
+      const item: TeacherRoutine = { ...routine, id: routine.staffId, ownerId: user.uid };
       setTeacherRoutines((curr) =>
-        exists ? curr.map((tr) => (tr.id === item.id || tr.staffId === item.staffId ? item : tr)) : [...curr, item]
+        exists ? curr.map((tr) => (tr.id === item.id || tr.staffId === item.staffId ? item : tr)) : [...curr, item],
       );
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'teacherRoutines', item, !exists);
-        }
+        await saveEntityDoc(user.uid, 'teacherRoutines', item, !exists);
         showToast('Teacher routine updated.');
         return true;
       } catch (err) {
@@ -745,15 +654,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [teacherRoutines, ownerId, storageMode, user, showToast, formatMutationError]
+    [teacherRoutines, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const saveTeacherWithRoutine = useCallback(
     async (
       member: Omit<StaffMember, 'id' | 'ownerId' | 'role'>,
       routineMeta: Omit<TeacherRoutine, 'id' | 'ownerId' | 'staffId'>,
-      existingId?: string
+      existingId?: string,
     ): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prevStaff = staff;
       const prevRoutines = teacherRoutines;
       const isCreate = !existingId;
@@ -762,30 +672,28 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         ...member,
         role: 'Teacher',
         id: staffId,
-        ownerId,
+        ownerId: user.uid,
       };
       const routineExists = teacherRoutines.some((tr) => tr.id === staffId || tr.staffId === staffId);
       const routineItem: TeacherRoutine = {
         ...routineMeta,
         id: staffId,
         staffId,
-        ownerId,
+        ownerId: user.uid,
       };
 
       setStaff((curr) =>
-        isCreate ? [...curr, staffItem] : curr.map((x) => (x.id === staffId ? staffItem : x))
+        isCreate ? [...curr, staffItem] : curr.map((x) => (x.id === staffId ? staffItem : x)),
       );
       setTeacherRoutines((curr) =>
         routineExists
           ? curr.map((x) => (x.id === staffId || x.staffId === staffId ? routineItem : x))
-          : [...curr, routineItem]
+          : [...curr, routineItem],
       );
 
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'staff', staffItem, isCreate);
-          await saveEntityDoc(user.uid, 'teacherRoutines', routineItem, !routineExists);
-        }
+        await saveEntityDoc(user.uid, 'staff', staffItem, isCreate);
+        await saveEntityDoc(user.uid, 'teacherRoutines', routineItem, !routineExists);
         showToast(isCreate ? 'Teacher added with class routine.' : 'Teacher profile & routine updated.');
         return true;
       } catch (err) {
@@ -795,18 +703,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [staff, teacherRoutines, ownerId, storageMode, user, showToast, formatMutationError]
+    [staff, teacherRoutines, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const addExpense = useCallback(
     async (exp: Omit<VehicleExpense, 'id' | 'ownerId'>): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = expenses;
-      const item: VehicleExpense = { ...exp, id: generateId('exp'), ownerId };
+      const item: VehicleExpense = { ...exp, id: generateId('exp'), ownerId: user.uid };
       setExpenses((curr) => [item, ...curr]);
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'expenses', item, true);
-        }
+        await saveEntityDoc(user.uid, 'expenses', item, true);
         showToast('Vehicle expense logged.');
         return true;
       } catch (err) {
@@ -815,17 +722,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [expenses, ownerId, storageMode, user, showToast, formatMutationError]
+    [expenses, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const deleteExpense = useCallback(
     async (id: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = expenses;
       setExpenses((curr) => curr.filter((x) => x.id !== id));
       try {
-        if (storageMode === 'firebase' && user) {
-          await deleteEntityDoc(user.uid, 'expenses', id);
-        }
+        await deleteEntityDoc(user.uid, 'expenses', id);
         showToast('Expense removed.', 'info');
         return true;
       } catch (err) {
@@ -834,11 +740,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [expenses, storageMode, user, showToast, formatMutationError]
+    [expenses, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const setAttendanceCell = useCallback(
     async (staffId: string, monthKey: string, day: number, code: AttendanceCode): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = attendance;
       const dayKey = String(day).padStart(2, '0');
       const recId = `${staffId}_${monthKey}`;
@@ -846,16 +753,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const isCreate = !existingRec;
       const updatedRec: AttendanceRecord = existingRec
         ? { ...existingRec, days: { ...existingRec.days, [dayKey]: code } }
-        : { id: recId, ownerId, staffId, monthKey, days: { [dayKey]: code } };
+        : { id: recId, ownerId: user.uid, staffId, monthKey, days: { [dayKey]: code } };
 
       setAttendance((curr) =>
-        isCreate ? [...curr, updatedRec] : curr.map((a) => (a.id === recId ? updatedRec : a))
+        isCreate ? [...curr, updatedRec] : curr.map((a) => (a.id === recId ? updatedRec : a)),
       );
 
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'attendance', updatedRec, isCreate);
-        }
+        await saveEntityDoc(user.uid, 'attendance', updatedRec, isCreate);
         return true;
       } catch (err) {
         setAttendance(prev);
@@ -863,11 +768,12 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [attendance, ownerId, storageMode, user, showToast, formatMutationError]
+    [attendance, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const markAllPresentToday = useCallback(
     async (monthKey: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const todayIso = getTodayIso();
       const todayMonth = todayIso.slice(0, 7);
       const maxDays = getDaysInMonth(monthKey);
@@ -879,7 +785,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
 
-      // Compute synchronously from current attendance so Firestore always receives every update
       const prev = attendance;
       const next = [...attendance];
       const updatedRecords: Array<{ rec: AttendanceRecord; isCreate: boolean }> = [];
@@ -891,7 +796,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           next[idx] = rec;
           updatedRecords.push({ rec, isCreate: false });
         } else {
-          const rec: AttendanceRecord = { id: recId, ownerId, staffId: s.id, monthKey, days: { [dayKey]: 'P' } };
+          const rec: AttendanceRecord = { id: recId, ownerId: user.uid, staffId: s.id, monthKey, days: { [dayKey]: 'P' } };
           next.push(rec);
           updatedRecords.push({ rec, isCreate: true });
         }
@@ -900,10 +805,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       setAttendance(next);
 
       try {
-        if (storageMode === 'firebase' && user) {
-          for (const entry of updatedRecords) {
-            await saveEntityDoc(user.uid, 'attendance', entry.rec, entry.isCreate);
-          }
+        for (const entry of updatedRecords) {
+          await saveEntityDoc(user.uid, 'attendance', entry.rec, entry.isCreate);
         }
         showToast(`Marked all ${activeStaff.length} active staff as Present for day ${targetDay}.`);
         return true;
@@ -913,18 +816,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [staff, attendance, ownerId, storageMode, user, showToast, formatMutationError]
+    [staff, attendance, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const addAdvance = useCallback(
     async (adv: Omit<StaffAdvance, 'id' | 'ownerId'>): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = advances;
-      const item: StaffAdvance = { ...adv, id: generateId('adv'), ownerId };
+      const item: StaffAdvance = { ...adv, id: generateId('adv'), ownerId: user.uid };
       setAdvances((curr) => [item, ...curr]);
       try {
-        if (storageMode === 'firebase' && user) {
-          await saveEntityDoc(user.uid, 'advances', item, true);
-        }
+        await saveEntityDoc(user.uid, 'advances', item, true);
         showToast('Cash advance recorded.');
         return true;
       } catch (err) {
@@ -933,17 +835,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [advances, ownerId, storageMode, user, showToast, formatMutationError]
+    [advances, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const deleteAdvance = useCallback(
     async (id: string): Promise<boolean> => {
+      if (!user || !ensureCanWriteSubcollection()) return false;
       const prev = advances;
       setAdvances((curr) => curr.filter((x) => x.id !== id));
       try {
-        if (storageMode === 'firebase' && user) {
-          await deleteEntityDoc(user.uid, 'advances', id);
-        }
+        await deleteEntityDoc(user.uid, 'advances', id);
         showToast('Advance entry deleted.', 'info');
         return true;
       } catch (err) {
@@ -952,7 +853,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return false;
       }
     },
-    [advances, storageMode, user, showToast, formatMutationError]
+    [advances, user, ensureCanWriteSubcollection, showToast, formatMutationError],
   );
 
   const expiryAlerts = useMemo(() => computeExpiryAlerts(vehicles, staff, 30), [vehicles, staff]);
@@ -974,11 +875,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     authReady,
     user,
     cloudLoading,
+    cloudError,
     cloudHasData,
+    retryLoadWorkspace,
     signInWithGoogle,
     signOutUser,
-    syncLocalDataToCloud,
-    resetDemoData,
     toast,
     showToast,
     dismissToast,
@@ -1016,6 +917,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     deleteAdvance,
   };
 
+  void ownerId;
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
 

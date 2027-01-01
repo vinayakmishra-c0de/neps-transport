@@ -40,7 +40,7 @@ export function ExcelToolbar({
         title="Download matching column format before importing"
       >
         <FileSpreadsheet className="w-3.5 h-3.5 text-zinc-600" />
-        Download Sample Format
+        Download Excel Template
       </button>
       <button
         type="button"

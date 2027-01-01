@@ -73,60 +73,56 @@ function downloadWorkbook(wb: XLSX.WorkBook, filename: string): boolean {
   }
 }
 
-// --- Sample Templates ---
+// --- Import Templates (headers only, no dummy records) ---
 export function downloadVehicleTemplate(): boolean {
-  const rows = [
-    {
-      VehicleNumber: 'DL 1P C 9901',
-      Type: 'Bus',
-      Capacity: 36,
-      Documents: 'Insurance:2027-06-30; Fitness:2027-08-15; PUC:2027-02-28',
-    },
-  ];
+  const ws = XLSX.utils.aoa_to_sheet([['VehicleNumber', 'Type', 'Capacity', 'Documents']]);
+  ws['!cols'] = [{ wch: 18 }, { wch: 12 }, { wch: 10 }, { wch: 40 }];
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, makeSheet(rows), 'Vehicles_Template');
-  return downloadWorkbook(wb, 'CampusFleet_Vehicles_Sample.xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, 'Vehicles_Template');
+  return downloadWorkbook(wb, 'CampusFleet_Vehicles_Template.xlsx');
 }
 
 export function downloadStudentTemplate(): boolean {
-  const rows = [
-    {
-      StudentName: 'Aarav Sharma',
-      Class: '5-A',
-      FatherName: 'Rajesh Sharma',
-      Phone: '9810123401',
-      Address: 'B-12, Sector 11, Rohini',
-      VehicleNumber: 'DL 1P C 4521',
-      StopName: 'Sector 11 Mother Dairy',
-      Timing: '07:15 AM',
-      MonthlyFee: 1500,
-      FeeStatus: 'Pending',
-    },
-  ];
+  const ws = XLSX.utils.aoa_to_sheet([
+    [
+      'StudentName',
+      'Class',
+      'FatherName',
+      'Phone',
+      'Address',
+      'VehicleNumber',
+      'StopName',
+      'Timing',
+      'MonthlyFee',
+      'FeeStatus',
+    ],
+  ]);
+  ws['!cols'] = Array.from({ length: 10 }, () => ({ wch: 16 }));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, makeSheet(rows), 'Students_Template');
-  return downloadWorkbook(wb, 'CampusFleet_Students_Sample.xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, 'Students_Template');
+  return downloadWorkbook(wb, 'CampusFleet_Students_Template.xlsx');
 }
 
 export function downloadStaffTemplate(): boolean {
-  const rows = [
-    {
-      Name: 'Rajeev Kumar',
-      Phone: '9811445566',
-      EmergencyContact: '9811445500',
-      Address: 'Sector 14, Rohini, New Delhi',
-      Role: 'Driver',
-      JoiningDate: '2025-04-01',
-      KYC_ID: 'DL04 20210011223',
-      LicenseExpiry: '2028-05-20',
-      MonthlySalary: 18000,
-      AllowedPaidLeaves: 2,
-      BankUPI: 'rajeev@okaxis',
-    },
-  ];
+  const ws = XLSX.utils.aoa_to_sheet([
+    [
+      'Name',
+      'Phone',
+      'EmergencyContact',
+      'Address',
+      'Role',
+      'JoiningDate',
+      'KYC_ID',
+      'LicenseExpiry',
+      'MonthlySalary',
+      'AllowedPaidLeaves',
+      'BankUPI',
+    ],
+  ]);
+  ws['!cols'] = Array.from({ length: 11 }, () => ({ wch: 18 }));
   const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, makeSheet(rows), 'Staff_Template');
-  return downloadWorkbook(wb, 'CampusFleet_Staff_Sample.xlsx');
+  XLSX.utils.book_append_sheet(wb, ws, 'Staff_Template');
+  return downloadWorkbook(wb, 'CampusFleet_Staff_Template.xlsx');
 }
 
 // --- Row Builders ---

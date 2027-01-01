@@ -175,10 +175,14 @@ export function TransportPage() {
   };
 
   const handleVehicleImport = async (file: File) => {
+    if (!user) {
+      showToast('Please sign in first to import vehicles.', 'error');
+      return;
+    }
     try {
-      const parsed = await parseVehiclesExcel(file, user?.uid || 'local_demo');
+      const parsed = await parseVehiclesExcel(file, user.uid);
       if (parsed.length === 0) {
-        showToast('No valid vehicle rows found. Check sample format.', 'error');
+        showToast('No valid vehicle rows found. Check template columns.', 'error');
         return;
       }
       await bulkAddVehicles(parsed);
@@ -188,10 +192,14 @@ export function TransportPage() {
   };
 
   const handleStudentImport = async (file: File) => {
+    if (!user) {
+      showToast('Please sign in first to import students.', 'error');
+      return;
+    }
     try {
-      const parsed = await parseStudentsExcel(file, user?.uid || 'local_demo', activeVehicles);
+      const parsed = await parseStudentsExcel(file, user.uid, activeVehicles);
       if (parsed.length === 0) {
-        showToast('No valid student rows found. Check sample format.', 'error');
+        showToast('No valid student rows found. Check template columns.', 'error');
         return;
       }
       await bulkAddStudents(parsed);

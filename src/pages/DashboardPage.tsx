@@ -37,6 +37,7 @@ export function DashboardPage() {
     setStaffTab,
     setPendingEdit,
     toggleStudentFeeStatus,
+    cloudHasData,
   } = useApp();
 
   const [detailTarget, setDetailTarget] = React.useState<DetailTarget>(null);
@@ -72,7 +73,7 @@ export function DashboardPage() {
         <div>
           <h1 className="font-display text-2xl font-bold tracking-tight text-[#18181B]">Overview Dashboard</h1>
           <p className="text-sm text-zinc-500 mt-1">
-            {school.name} · {formatMonthLabel(selectedMonthKey)} snapshot
+            {school.name || 'NEPS'} · {formatMonthLabel(selectedMonthKey)} snapshot
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -98,6 +99,22 @@ export function DashboardPage() {
           </button>
         </div>
       </div>
+
+      {/* First-time cloud workspace prompt when no school profile exists yet */}
+      {!cloudHasData && (
+        <div className="flex flex-wrap items-center justify-between gap-3 bg-[#FEFCE8] border border-[#FDE047] rounded-xl px-4 py-3 text-sm text-[#18181B]">
+          <span>
+            No school profile found in Firebase yet. Save your school details in Settings before adding vehicles, students, or staff.
+          </span>
+          <button
+            type="button"
+            onClick={() => setActivePage('settings')}
+            className="px-3.5 py-1.5 text-xs font-semibold text-[#18181B] bg-[#FDEE00] rounded-lg hover:bg-[#E5D700] cursor-pointer whitespace-nowrap"
+          >
+            Open Settings
+          </button>
+        </div>
+      )}
 
       {/* Auto Document Expiry Alert Banner */}
       <ExpiryBanner />
@@ -248,8 +265,15 @@ export function DashboardPage() {
               <tbody className="divide-y divide-zinc-100 bg-white">
                 {pendingStudents.length === 0 ? (
                   <tr>
-                    <td colSpan={4} className="px-5 py-10 text-center text-sm text-[#16A34A] font-semibold">
-                      All active students have paid their transport fee.
+                    <td
+                      colSpan={4}
+                      className={`px-5 py-10 text-center text-sm font-medium ${
+                        activeStudents.length === 0 ? 'text-zinc-500' : 'text-[#16A34A] font-semibold'
+                      }`}
+                    >
+                      {activeStudents.length === 0
+                        ? 'No students found yet. Add students in Transport to track fees.'
+                        : 'All active students have paid their transport fee.'}
                     </td>
                   </tr>
                 ) : (
@@ -319,6 +343,11 @@ export function DashboardPage() {
             </button>
           </div>
           <div className="divide-y divide-zinc-100">
+            {activeVehicles.length === 0 && (
+              <div className="px-5 py-10 text-center text-sm text-zinc-500">
+                No vehicles found yet. Add vehicles in Transport to monitor seat capacity.
+              </div>
+            )}
             {activeVehicles.map((v) => {
               const filled = activeStudents.filter((s) => s.vehicleId === v.id).length;
               const pct = v.capacity > 0 ? Math.min(100, Math.round((filled / v.capacity) * 100)) : 0;

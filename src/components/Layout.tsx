@@ -41,7 +41,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
     students,
     staff,
     teacherRoutines,
-    storageMode,
+    cloudLoading,
+    cloudError,
     user,
     toast,
     dismissToast,
@@ -311,7 +312,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
                     {adminEmail || user?.displayName || 'NEPS Admin'}
                   </div>
                   <div className="text-[11px] text-zinc-400 truncate">
-                    {storageMode === 'firebase' ? 'Firestore Sync' : 'Local Demo Mode'}
+                    {cloudLoading ? 'Syncing...' : cloudError ? 'Sync error' : 'Firestore Live'}
                   </div>
                 </div>
               </div>
@@ -415,10 +416,10 @@ export function Layout({ children }: { children: React.ReactNode }) {
                 className="text-xs font-bold text-[#18181B] truncate max-w-[230px]"
                 style={{ fontFamily: 'var(--font-display)' }}
               >
-                {school.name}
+                {school.name || 'NEPS Admin'}
               </div>
               <div className="text-[11px] text-zinc-500 tabular-nums">
-                Session {school.academicYear}
+                {school.academicYear ? `Session ${school.academicYear}` : 'Cloud Workspace'}
               </div>
             </div>
           </div>
